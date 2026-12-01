@@ -20,7 +20,7 @@ import (
 	"testing"
 
 	asocontainerservicev1 "github.com/Azure/azure-service-operator/v2/api/containerservice/v1api20250801"
-	asocontainerservicev1hub "github.com/Azure/azure-service-operator/v2/api/containerservice/v1api20250801/storage"
+	asocontainerservicev1hub "github.com/Azure/azure-service-operator/v2/api/containerservice/v20260501/storage"
 	"github.com/Azure/azure-service-operator/v2/pkg/genruntime"
 	. "github.com/onsi/gomega"
 	"k8s.io/utils/ptr"
@@ -93,6 +93,36 @@ func Test_AgentPoolToManagedClusterAgentPoolProfile(t *testing.T) {
 					},
 					EnableFIPS:             ptr.To(true),
 					EnableEncryptionAtHost: ptr.To(true),
+				}))
+			},
+		},
+		{
+			name: "Should copy fields added by newer ASO API versions and the workload runtime",
+			pool: &asocontainerservicev1hub.ManagedClustersAgentPool{
+				Spec: asocontainerservicev1hub.ManagedClustersAgentPool_Spec{
+					AzureName: "agentpool1",
+					ArtifactStreamingProfile: &asocontainerservicev1hub.AgentPoolArtifactStreamingProfile{
+						Enabled: ptr.To(true),
+					},
+					LocalDNSProfile: &asocontainerservicev1hub.LocalDNSProfile{
+						Mode: ptr.To("Required"),
+					},
+					NodeImageVersion: ptr.To("AKSAzureLinux-2026.11.01"),
+					WorkloadRuntime:  ptr.To("KataVmIsolation"),
+				},
+			},
+
+			expect: func(g *GomegaWithT, result asocontainerservicev1hub.ManagedClusterAgentPoolProfile) {
+				g.Expect(result).To(Equal(asocontainerservicev1hub.ManagedClusterAgentPoolProfile{
+					Name: ptr.To("agentpool1"),
+					ArtifactStreamingProfile: &asocontainerservicev1hub.AgentPoolArtifactStreamingProfile{
+						Enabled: ptr.To(true),
+					},
+					LocalDNSProfile: &asocontainerservicev1hub.LocalDNSProfile{
+						Mode: ptr.To("Required"),
+					},
+					NodeImageVersion: ptr.To("AKSAzureLinux-2026.11.01"),
+					WorkloadRuntime:  ptr.To("KataVmIsolation"),
 				}))
 			},
 		},

@@ -104,10 +104,8 @@ func (s *PrivateEndpointSpec) Parameters(_ context.Context, existingPrivateEndpo
 		privateLinkServiceConnections := make([]asonetworkv1.PrivateLinkServiceConnection, 0, len(s.PrivateLinkServiceConnections))
 		for _, privateLinkServiceConnection := range s.PrivateLinkServiceConnections {
 			linkServiceConnection := asonetworkv1.PrivateLinkServiceConnection{
-				Name: ptr.To(privateLinkServiceConnection.Name),
-				PrivateLinkServiceReference: &genruntime.ResourceReference{
-					ARMID: privateLinkServiceConnection.PrivateLinkServiceID,
-				},
+				Name:                        ptr.To(privateLinkServiceConnection.Name),
+				PrivateLinkServiceReference: ptr.To(genruntime.CreateWellKnownResourceReferenceFromARMID(privateLinkServiceConnection.PrivateLinkServiceID)),
 			}
 
 			if len(privateLinkServiceConnection.GroupIDs) > 0 {

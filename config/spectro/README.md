@@ -23,6 +23,22 @@ content; it is not maintained going forward — this directory is the source of 
 kustomize build config/spectro     # upstream v1.26.0 shape + fork-only changes
 ```
 
+### Components file for palette
+
+Since the fork carries its own ASO version (v2.22.0, newer than the one upstream v1.26.0
+ships), palette's vendorcrd-sync can no longer use the upstream release's
+`infrastructure-components.yaml`. Build the fork's equivalent and attach it to the fork release
+(`infrastructure-components.yaml`, the file name palette's `providers.yaml` expects):
+
+```bash
+config/spectro/build-components.sh v1.26.0 out/infrastructure-components.yaml
+```
+
+It builds `config/default` with the upstream release image name (palette retags it), and swaps
+the 4 fork-modified CRDs back for the upstream ones so palette's `crd-patch.yaml` still applies
+cleanly at sync time (the fork CRDs already carry those fields). The first argument is the
+upstream release the fork is based on.
+
 ## Invariants
 
 1. **Upstream `config/**` stays pristine.** The only permitted divergence is
@@ -35,7 +51,7 @@ kustomize build config/spectro     # upstream v1.26.0 shape + fork-only changes
 3. **`./crd-patch.yaml` is the canonical CRD delta** (NOT part of this overlay build —
    config/crd/bases already carry the fields). palette's
    `config/vendorcrd/azure/crd-patch.yaml` must stay identical to it (vendorcrd-sync
-   layers it onto the UPSTREAM CRDs at sync time — the fork ships no release manifest).
+   layers it onto the CRDs of the components file at sync time — see `build-components.sh`).
    Regenerate/validate after each upstream bump (see Verification).
 
 ## Fork delta inventory (at upstream v1.26.0)

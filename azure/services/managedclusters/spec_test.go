@@ -20,8 +20,8 @@ import (
 	"encoding/base64"
 	"testing"
 
-	asocontainerservicev1 "github.com/Azure/azure-service-operator/v2/api/containerservice/v1api20250801"
 	asocontainerservicev1preview "github.com/Azure/azure-service-operator/v2/api/containerservice/v20251002preview"
+	asocontainerservicev1 "github.com/Azure/azure-service-operator/v2/api/containerservice/v20260501"
 	"github.com/Azure/azure-service-operator/v2/pkg/genruntime"
 	"github.com/google/go-cmp/cmp"
 	. "github.com/onsi/gomega"
@@ -98,7 +98,7 @@ func TestParameters(t *testing.T) {
 				UpgradeChannel: ptr.To(infrav1.UpgradeChannelRapid),
 			},
 			Identity: &infrav1.Identity{
-				Type:                           infrav1.ManagedControlPlaneIdentityType(asocontainerservicev1.ManagedClusterIdentity_Type_UserAssigned),
+				Type:                           infrav1.ManagedControlPlaneIdentityType(asocontainerservicev1.ResourceIdentityType_UserAssigned),
 				UserAssignedIdentityResourceID: "user assigned id",
 			},
 			KubeletUserAssignedIdentity: "kubelet id",
@@ -150,7 +150,7 @@ func TestParameters(t *testing.T) {
 						EnableAutoScaling: ptr.To(false),
 						Mode:              ptr.To(asocontainerservicev1.AgentPoolMode("mode")),
 						Name:              ptr.To("agentpool-a"),
-						OsDiskSizeGB:      ptr.To(asocontainerservicev1.ContainerServiceOSDisk(0)),
+						OsDiskSizeGB:      ptr.To(0),
 						Type:              ptr.To(asocontainerservicev1.AgentPoolType_VirtualMachineScaleSets),
 					},
 					{
@@ -158,7 +158,7 @@ func TestParameters(t *testing.T) {
 						EnableAutoScaling: ptr.To(false),
 						Mode:              ptr.To(asocontainerservicev1.AgentPoolMode("mode")),
 						Name:              ptr.To("agentpool-b"),
-						OsDiskSizeGB:      ptr.To(asocontainerservicev1.ContainerServiceOSDisk(0)),
+						OsDiskSizeGB:      ptr.To(0),
 						Type:              ptr.To(asocontainerservicev1.AgentPoolType_VirtualMachineScaleSets),
 						Tags:              map[string]string{"from": "patches"},
 					},
@@ -166,11 +166,11 @@ func TestParameters(t *testing.T) {
 				ApiServerAccessProfile: &asocontainerservicev1.ManagedClusterAPIServerAccessProfile{
 					AuthorizedIPRanges: []string{"authorized ip ranges"},
 				},
-				AutoScalerProfile: &asocontainerservicev1.ManagedClusterProperties_AutoScalerProfile{
-					Expander: ptr.To(asocontainerservicev1.ManagedClusterProperties_AutoScalerProfile_Expander("expander")),
+				AutoScalerProfile: &asocontainerservicev1.ManagedClusterPropertiesAutoScalerProfile{
+					Expander: ptr.To(asocontainerservicev1.Expander("expander")),
 				},
 				AutoUpgradeProfile: &asocontainerservicev1.ManagedClusterAutoUpgradeProfile{
-					UpgradeChannel: ptr.To(asocontainerservicev1.ManagedClusterAutoUpgradeProfile_UpgradeChannel_Rapid),
+					UpgradeChannel: ptr.To(asocontainerservicev1.UpgradeChannel_Rapid),
 				},
 				AzureName:            "name",
 				DisableLocalAccounts: ptr.To(true),
@@ -180,7 +180,7 @@ func TestParameters(t *testing.T) {
 					NoProxy: []string{"noproxy"},
 				},
 				Identity: &asocontainerservicev1.ManagedClusterIdentity{
-					Type: ptr.To(asocontainerservicev1.ManagedClusterIdentity_Type_UserAssigned),
+					Type: ptr.To(asocontainerservicev1.ResourceIdentityType_UserAssigned),
 					UserAssignedIdentities: []asocontainerservicev1.UserAssignedIdentityDetails{
 						{
 							Reference: genruntime.ResourceReference{
@@ -211,10 +211,10 @@ func TestParameters(t *testing.T) {
 				NetworkProfile: &asocontainerservicev1.ContainerServiceNetworkProfile{
 					DnsServiceIP: ptr.To("0.0.0.10"),
 					LoadBalancerProfile: &asocontainerservicev1.ManagedClusterLoadBalancerProfile{
-						ManagedOutboundIPs: &asocontainerservicev1.ManagedClusterLoadBalancerProfile_ManagedOutboundIPs{
+						ManagedOutboundIPs: &asocontainerservicev1.ManagedClusterLoadBalancerProfileManagedOutboundIPs{
 							Count: ptr.To(16),
 						},
-						OutboundIPPrefixes: &asocontainerservicev1.ManagedClusterLoadBalancerProfile_OutboundIPPrefixes{
+						OutboundIPPrefixes: &asocontainerservicev1.ManagedClusterLoadBalancerProfileOutboundIPPrefixes{
 							PublicIPPrefixes: []asocontainerservicev1.ResourceReference{
 								{
 									Reference: &genruntime.ResourceReference{
@@ -223,7 +223,7 @@ func TestParameters(t *testing.T) {
 								},
 							},
 						},
-						OutboundIPs: &asocontainerservicev1.ManagedClusterLoadBalancerProfile_OutboundIPs{
+						OutboundIPs: &asocontainerservicev1.ManagedClusterLoadBalancerProfileOutboundIPs{
 							PublicIPs: []asocontainerservicev1.ResourceReference{
 								{
 									Reference: &genruntime.ResourceReference{
@@ -233,10 +233,10 @@ func TestParameters(t *testing.T) {
 							},
 						},
 					},
-					LoadBalancerSku:   ptr.To(asocontainerservicev1.ContainerServiceNetworkProfile_LoadBalancerSku("lb sku")),
-					NetworkPlugin:     ptr.To(asocontainerservicev1.ContainerServiceNetworkProfile_NetworkPlugin("network plugin")),
-					NetworkPluginMode: ptr.To(asocontainerservicev1.ContainerServiceNetworkProfile_NetworkPluginMode("network plugin mode")),
-					NetworkPolicy:     ptr.To(asocontainerservicev1.ContainerServiceNetworkProfile_NetworkPolicy("network policy")),
+					LoadBalancerSku:   ptr.To(asocontainerservicev1.LoadBalancerSku("lb sku")),
+					NetworkPlugin:     ptr.To(asocontainerservicev1.NetworkPlugin("network plugin")),
+					NetworkPluginMode: ptr.To(asocontainerservicev1.NetworkPluginMode("network plugin mode")),
+					NetworkPolicy:     ptr.To(asocontainerservicev1.NetworkPolicy("network policy")),
 					OutboundType:      ptr.To(asocontainerservicev1.ContainerServiceNetworkProfile_OutboundType("outbound type")),
 					PodCidr:           ptr.To("pod cidr"),
 					ServiceCidr:       ptr.To("0.0.0.0/10"),
@@ -266,8 +266,8 @@ func TestParameters(t *testing.T) {
 					ClientId: ptr.To("msi"),
 				},
 				Sku: &asocontainerservicev1.ManagedClusterSKU{
-					Name: ptr.To(asocontainerservicev1.ManagedClusterSKU_Name_Base),
-					Tier: ptr.To(asocontainerservicev1.ManagedClusterSKU_Tier("sku tier")),
+					Name: ptr.To(asocontainerservicev1.ManagedClusterSKUName_Base),
+					Tier: ptr.To(asocontainerservicev1.ManagedClusterSKUTier("sku tier")),
 				},
 				Tags: map[string]string{
 					"Name": "name",

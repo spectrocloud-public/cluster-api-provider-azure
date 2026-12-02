@@ -23,9 +23,9 @@ import (
 	"net"
 	"sort"
 
-	asocontainerservicev1 "github.com/Azure/azure-service-operator/v2/api/containerservice/v1api20250801"
-	asocontainerservicev1hub "github.com/Azure/azure-service-operator/v2/api/containerservice/v1api20250801/storage"
 	asocontainerservicev1preview "github.com/Azure/azure-service-operator/v2/api/containerservice/v20251002preview"
+	asocontainerservicev1 "github.com/Azure/azure-service-operator/v2/api/containerservice/v20260501"
+	asocontainerservicev1hub "github.com/Azure/azure-service-operator/v2/api/containerservice/v20260501/storage"
 	"github.com/Azure/azure-service-operator/v2/pkg/genruntime"
 	"github.com/pkg/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -354,12 +354,12 @@ const (
 )
 
 // buildAutoScalerProfile builds the AutoScalerProfile for the ManagedClusterProperties.
-func buildAutoScalerProfile(autoScalerProfile *AutoScalerProfile) *asocontainerservicev1hub.ManagedClusterProperties_AutoScalerProfile {
+func buildAutoScalerProfile(autoScalerProfile *AutoScalerProfile) *asocontainerservicev1hub.ManagedClusterPropertiesAutoScalerProfile {
 	if autoScalerProfile == nil {
 		return nil
 	}
 
-	mcAutoScalerProfile := &asocontainerservicev1hub.ManagedClusterProperties_AutoScalerProfile{
+	mcAutoScalerProfile := &asocontainerservicev1hub.ManagedClusterPropertiesAutoScalerProfile{
 		BalanceSimilarNodeGroups:      autoScalerProfile.BalanceSimilarNodeGroups,
 		MaxEmptyBulkDelete:            autoScalerProfile.MaxEmptyBulkDelete,
 		MaxGracefulTerminationSec:     autoScalerProfile.MaxGracefulTerminationSec,
@@ -378,7 +378,7 @@ func buildAutoScalerProfile(autoScalerProfile *AutoScalerProfile) *asocontainers
 		SkipNodesWithSystemPods:       autoScalerProfile.SkipNodesWithSystemPods,
 	}
 	if autoScalerProfile.Expander != nil {
-		mcAutoScalerProfile.Expander = ptr.To(string(asocontainerservicev1.ManagedClusterProperties_AutoScalerProfile_Expander(*autoScalerProfile.Expander)))
+		mcAutoScalerProfile.Expander = ptr.To(string(asocontainerservicev1.Expander(*autoScalerProfile.Expander)))
 	}
 
 	return mcAutoScalerProfile
@@ -493,7 +493,7 @@ func (s *ManagedClusterSpec) configureBasicProperties(managedCluster *asocontain
 		Name: azure.GetNormalizedKubernetesName(s.ResourceGroup),
 	}
 	managedCluster.Spec.Identity = &asocontainerservicev1hub.ManagedClusterIdentity{
-		Type: ptr.To(string(asocontainerservicev1.ManagedClusterIdentity_Type_SystemAssigned)),
+		Type: ptr.To(string(asocontainerservicev1.ResourceIdentityType_SystemAssigned)),
 	}
 	managedCluster.Spec.Location = &s.Location
 	managedCluster.Spec.NodeResourceGroup = &s.NodeResourceGroup
@@ -523,11 +523,11 @@ func (s *ManagedClusterSpec) configureNetworkProfile(managedCluster *asocontaine
 	}
 
 	if s.NetworkDataplane != nil {
-		managedCluster.Spec.NetworkProfile.NetworkDataplane = ptr.To(string(asocontainerservicev1.ContainerServiceNetworkProfile_NetworkDataplane(*s.NetworkDataplane)))
+		managedCluster.Spec.NetworkProfile.NetworkDataplane = ptr.To(string(asocontainerservicev1.NetworkDataplane(*s.NetworkDataplane)))
 	}
 
 	if s.NetworkPluginMode != nil {
-		managedCluster.Spec.NetworkProfile.NetworkPluginMode = ptr.To(string(asocontainerservicev1.ContainerServiceNetworkProfile_NetworkPluginMode(*s.NetworkPluginMode)))
+		managedCluster.Spec.NetworkProfile.NetworkPluginMode = ptr.To(string(asocontainerservicev1.NetworkPluginMode(*s.NetworkPluginMode)))
 	}
 
 	if s.PodCIDR != "" {
@@ -671,9 +671,9 @@ func (s *ManagedClusterSpec) configureSKU(managedCluster *asocontainerservicev1h
 		return
 	}
 
-	tierName := asocontainerservicev1.ManagedClusterSKU_Tier(s.SKU.Tier)
+	tierName := asocontainerservicev1.ManagedClusterSKUTier(s.SKU.Tier)
 	managedCluster.Spec.Sku = &asocontainerservicev1hub.ManagedClusterSKU{
-		Name: ptr.To(string(asocontainerservicev1.ManagedClusterSKU_Name("Base"))),
+		Name: ptr.To(string(asocontainerservicev1.ManagedClusterSKUName("Base"))),
 		Tier: ptr.To(string(tierName)),
 	}
 }
@@ -950,15 +950,15 @@ func (s *ManagedClusterSpec) GetLoadBalancerProfile() (loadBalancerProfile *asoc
 		IdleTimeoutInMinutes:   s.LoadBalancerProfile.IdleTimeoutInMinutes,
 	}
 	if s.LoadBalancerProfile.ManagedOutboundIPs != nil {
-		loadBalancerProfile.ManagedOutboundIPs = &asocontainerservicev1hub.ManagedClusterLoadBalancerProfile_ManagedOutboundIPs{Count: s.LoadBalancerProfile.ManagedOutboundIPs}
+		loadBalancerProfile.ManagedOutboundIPs = &asocontainerservicev1hub.ManagedClusterLoadBalancerProfileManagedOutboundIPs{Count: s.LoadBalancerProfile.ManagedOutboundIPs}
 	}
 	if len(s.LoadBalancerProfile.OutboundIPPrefixes) > 0 {
-		loadBalancerProfile.OutboundIPPrefixes = &asocontainerservicev1hub.ManagedClusterLoadBalancerProfile_OutboundIPPrefixes{
+		loadBalancerProfile.OutboundIPPrefixes = &asocontainerservicev1hub.ManagedClusterLoadBalancerProfileOutboundIPPrefixes{
 			PublicIPPrefixes: convertToResourceReferences(s.LoadBalancerProfile.OutboundIPPrefixes),
 		}
 	}
 	if len(s.LoadBalancerProfile.OutboundIPs) > 0 {
-		loadBalancerProfile.OutboundIPs = &asocontainerservicev1hub.ManagedClusterLoadBalancerProfile_OutboundIPs{
+		loadBalancerProfile.OutboundIPs = &asocontainerservicev1hub.ManagedClusterLoadBalancerProfileOutboundIPs{
 			PublicIPs: convertToResourceReferences(s.LoadBalancerProfile.OutboundIPs),
 		}
 	}
@@ -983,9 +983,9 @@ func getIdentity(identity *infrav1.Identity) (managedClusterIdentity *asocontain
 	}
 
 	managedClusterIdentity = &asocontainerservicev1hub.ManagedClusterIdentity{
-		Type: ptr.To(string(asocontainerservicev1.ManagedClusterIdentity_Type(identity.Type))),
+		Type: ptr.To(string(asocontainerservicev1.ResourceIdentityType(identity.Type))),
 	}
-	if ptr.Deref(managedClusterIdentity.Type, "") == string(asocontainerservicev1.ManagedClusterIdentity_Type_UserAssigned) {
+	if ptr.Deref(managedClusterIdentity.Type, "") == string(asocontainerservicev1.ResourceIdentityType_UserAssigned) {
 		if identity.UserAssignedIdentityResourceID == "" {
 			err = errors.Errorf("Identity is set to \"UserAssigned\" but no UserAssignedIdentityResourceID is present")
 			return

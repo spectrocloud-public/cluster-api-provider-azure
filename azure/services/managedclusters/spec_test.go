@@ -435,6 +435,20 @@ func asV1api20250801(g *WithT, obj genruntime.MetaObject) *asocontainerservicev1
 	return out
 }
 
+// TestTagsStableManagedCluster covers PCP-8097: aso tag reconciliation calls
+// GetDesiredTags/SetTags on the v20260501 object that ResourceRef/Parameters
+// produce, so the accessors must accept that type rather than panic.
+func TestTagsStableManagedCluster(t *testing.T) {
+	g := NewGomegaWithT(t)
+
+	spec := &ManagedClusterSpec{}
+	mc := &asocontainerservicev1stable.ManagedCluster{}
+
+	spec.SetTags(mc, infrav1.Tags{"foo": "bar"})
+	g.Expect(mc.Spec.Tags).To(Equal(map[string]string{"foo": "bar"}))
+	g.Expect(spec.GetDesiredTags(mc)).To(Equal(infrav1.Tags{"foo": "bar"}))
+}
+
 func TestOIDCIssuerURLConfigMap(t *testing.T) {
 	t.Run("get oidc issuer profile", func(t *testing.T) {
 		g := NewGomegaWithT(t)

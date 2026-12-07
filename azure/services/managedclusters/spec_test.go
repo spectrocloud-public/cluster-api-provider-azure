@@ -22,6 +22,8 @@ import (
 
 	asocontainerservicev1 "github.com/Azure/azure-service-operator/v2/api/containerservice/v1api20250801"
 	asocontainerservicev1preview "github.com/Azure/azure-service-operator/v2/api/containerservice/v20251002preview"
+	asocontainerservicev1stable "github.com/Azure/azure-service-operator/v2/api/containerservice/v20260501"
+	asocontainerservicev1hub "github.com/Azure/azure-service-operator/v2/api/containerservice/v20260501/storage"
 	"github.com/Azure/azure-service-operator/v2/pkg/genruntime"
 	"github.com/google/go-cmp/cmp"
 	. "github.com/onsi/gomega"
@@ -302,7 +304,32 @@ func TestParameters(t *testing.T) {
 		actual, err := spec.Parameters(t.Context(), nil)
 
 		g.Expect(err).NotTo(HaveOccurred())
-		g.Expect(cmp.Diff(actual, expected)).To(BeEmpty())
+		g.Expect(cmp.Diff(asV1api20250801(g, actual), expected)).To(BeEmpty())
+	})
+
+	t.Run("no existing managed cluster with a Kata agent pool", func(t *testing.T) {
+		g := NewGomegaWithT(t)
+
+		spec := &ManagedClusterSpec{
+			Name: "name",
+			GetAllAgentPools: func() ([]azure.ASOResourceSpecGetter[genruntime.MetaObject], error) {
+				return []azure.ASOResourceSpecGetter[genruntime.MetaObject]{
+					&agentpools.AgentPoolSpec{
+						Replicas:  1,
+						Mode:      "User",
+						AzureName: "kata",
+						Patches:   []string{`{"spec":{"osSKU":"AzureLinux","workloadRuntime":"KataVmIsolation"}}`},
+					},
+				}, nil
+			},
+		}
+
+		actual, err := spec.Parameters(t.Context(), nil)
+		g.Expect(err).NotTo(HaveOccurred())
+		mc, ok := actual.(*asocontainerservicev1stable.ManagedCluster)
+		g.Expect(ok).To(BeTrue(), "expected a v20260501 ManagedCluster, got %T", actual)
+		g.Expect(mc.Spec.AgentPoolProfiles).To(HaveLen(1))
+		g.Expect(mc.Spec.AgentPoolProfiles[0].WorkloadRuntime).To(Equal(ptr.To(asocontainerservicev1stable.WorkloadRuntime_KataVmIsolation)))
 	})
 
 	t.Run("no existing preview managed cluster", func(t *testing.T) {
@@ -351,7 +378,7 @@ func TestParameters(t *testing.T) {
 		}
 
 		actualObj, err := spec.Parameters(t.Context(), existing)
-		actual := actualObj.(*asocontainerservicev1.ManagedCluster)
+		actual := asV1api20250801(g, actualObj)
 
 		g.Expect(err).NotTo(HaveOccurred())
 		g.Expect(actual.Spec.AgentPoolProfiles).To(BeNil())
@@ -383,7 +410,7 @@ func TestParameters(t *testing.T) {
 		}
 
 		actualObj, err := spec.Parameters(t.Context(), existing)
-		actual := actualObj.(*asocontainerservicev1.ManagedCluster)
+		actual := asV1api20250801(g, actualObj)
 
 		g.Expect(err).NotTo(HaveOccurred())
 		g.Expect(actual.Spec.AgentPoolProfiles).To(BeNil())
@@ -393,6 +420,19 @@ func TestParameters(t *testing.T) {
 		g.Expect(actual.Spec.NetworkProfile.DnsServiceIP).To(Equal(ptr.To("123.200.198.99")))
 		g.Expect(actual.Spec.NetworkProfile.ServiceCidr).To(Equal(ptr.To("123.200.198.0/10")))
 	})
+}
+
+// asV1api20250801 asserts that a non-preview ManagedCluster is written at the
+// stable v20260501 API (the first stable API with Kata) and down-converts it so
+// the existing v1api20250801 expectations still apply.
+func asV1api20250801(g *WithT, obj genruntime.MetaObject) *asocontainerservicev1.ManagedCluster {
+	stable, ok := obj.(*asocontainerservicev1stable.ManagedCluster)
+	g.Expect(ok).To(BeTrue(), "expected %T to be a v20260501 ManagedCluster", obj)
+	hub := &asocontainerservicev1hub.ManagedCluster{}
+	g.Expect(stable.ConvertTo(hub)).To(Succeed())
+	out := &asocontainerservicev1.ManagedCluster{}
+	g.Expect(out.ConvertFrom(hub)).To(Succeed())
+	return out
 }
 
 func TestOIDCIssuerURLConfigMap(t *testing.T) {

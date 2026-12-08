@@ -341,6 +341,11 @@ func TestConvertVNetReconcilePolicy(t *testing.T) {
 	_, err := managed.Convert(testCtx, cp, pools, opts)
 	g.Expect(err).To(MatchError(ContainSubstring("VNetReconcilePolicy")))
 
+	// Not just non-empty: a value ASO does not know (here a mis-cased skip) must be rejected too.
+	opts.VNetReconcilePolicy = "Skip"
+	_, err = managed.Convert(testCtx, cp, pools, opts)
+	g.Expect(err).To(MatchError(ContainSubstring(`got "Skip"`)))
+
 	opts.VNetReconcilePolicy = managed.ReconcilePolicyManage
 	got, err := managed.Convert(testCtx, cp, pools, opts)
 	g.Expect(err).NotTo(HaveOccurred())

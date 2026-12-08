@@ -24,12 +24,12 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	kerrors "k8s.io/apimachinery/pkg/util/errors"
 	"k8s.io/apimachinery/pkg/util/validation/field"
-	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	infrav1 "sigs.k8s.io/cluster-api-provider-azure/api/v1beta1"
+	"sigs.k8s.io/cluster-api-provider-azure/azure/converters/managed/defaults"
 	webhookutils "sigs.k8s.io/cluster-api-provider-azure/util/webhook"
 )
 
@@ -54,19 +54,7 @@ type AzureManagedMachinePoolWebhook struct {
 
 // Default implements webhook.Defaulter so a webhook will be registered for the type.
 func (mw *AzureManagedMachinePoolWebhook) Default(_ context.Context, m *infrav1.AzureManagedMachinePool) error {
-	if m.Labels == nil {
-		m.Labels = make(map[string]string)
-	}
-	m.Labels[infrav1.LabelAgentPoolMode] = m.Spec.Mode
-
-	if m.Spec.Name == nil || *m.Spec.Name == "" {
-		m.Spec.Name = &m.Name
-	}
-
-	if m.Spec.OSType == nil {
-		m.Spec.OSType = ptr.To(infrav1.DefaultOSType)
-	}
-
+	defaults.AzureManagedMachinePool(m)
 	return nil
 }
 

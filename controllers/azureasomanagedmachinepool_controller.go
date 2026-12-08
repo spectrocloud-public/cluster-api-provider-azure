@@ -339,6 +339,19 @@ func (r *AzureASOManagedMachinePoolReconciler) reconcileDelete(ctx context.Conte
 		if len(asoManagedMachinePool.Status.Resources) > 0 {
 			return ctrl.Result{}, nil
 		}
+	} else {
+		// Same race as upstream #6447 (fork #185) on the legacy AzureManagedMachinePool: once this
+		// finalizer is gone the ManagedClustersAgentPool is garbage collected, and ASO would issue an
+		// Azure delete against a cluster that is itself deleting (and may lose its credential Secret
+		// mid-way), leaving the ASO finalizer and the namespace stuck. Pause it so ASO drops its
+		// finalizer without calling Azure; AKS deletes the pool with the cluster.
+		resources, err := mutators.ToUnstructured(ctx, asoManagedMachinePool.Spec.Resources)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if err := r.newResourceReconciler(asoManagedMachinePool, resources).Pause(ctx); err != nil {
+			return ctrl.Result{}, fmt.Errorf("failed to pause resources before deletion: %w", err)
+		}
 	}
 
 	controllerutil.RemoveFinalizer(asoManagedMachinePool, clusterv1.ClusterFinalizer)

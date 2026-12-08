@@ -80,6 +80,17 @@ type ManagedControlPlaneScopeParams struct {
 	CredentialCache     azure.CredentialCache
 }
 
+// NewStaticManagedControlPlaneScope builds an in-memory ManagedControlPlaneScope
+// with no Kubernetes client or Azure credentials, for offline spec conversion.
+func NewStaticManagedControlPlaneScope(cluster *clusterv1.Cluster, cp *infrav1.AzureManagedControlPlane, pools []ManagedMachinePool, isVnetManaged bool) *ManagedControlPlaneScope {
+	return &ManagedControlPlaneScope{
+		Cluster:             cluster,
+		ControlPlane:        cp,
+		ManagedMachinePools: pools,
+		cache:               &ManagedControlPlaneCache{isVnetManaged: &isVnetManaged},
+	}
+}
+
 // NewManagedControlPlaneScope creates a new Scope from the supplied parameters.
 // This is meant to be called for each reconcile iteration.
 func NewManagedControlPlaneScope(ctx context.Context, params ManagedControlPlaneScopeParams) (*ManagedControlPlaneScope, error) {

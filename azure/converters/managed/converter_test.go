@@ -389,3 +389,39 @@ func TestConvertKeepsLiveAgentPoolCountAndSkipsCredentialAnnotation(t *testing.T
 	g.Expect(got.ManagedCluster.GetAnnotations()).NotTo(HaveKey(managed.CredentialFromAnnotation))
 	g.Expect(got.AgentPools[0].GetAnnotations()).NotTo(HaveKey(managed.CredentialFromAnnotation))
 }
+
+// Callers pass live objects: defaulting must run on copies, never write back into them.
+func TestConvertDoesNotMutateInputs(t *testing.T) {
+	g := NewWithT(t)
+	cp := controlPlane("immut", func(cp *infrav1.AzureManagedControlPlane) { cp.Spec.Version = "1.35.9" })
+	pools := []managed.PoolInput{pool("syspool", "System", 1, nil)}
+	wantCP, wantAMMP := cp.DeepCopy(), pools[0].InfraMachinePool.DeepCopy()
+
+	_, err := managed.Convert(testCtx, cp, pools, managed.ConvertOptions{
+		Cluster: testCluster("immut"), EmitNetworkResources: true, VNetReconcilePolicy: managed.ReconcilePolicySkip,
+	})
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(cp).To(Equal(wantCP))
+	g.Expect(pools[0].InfraMachinePool).To(Equal(wantAMMP))
+}
+
+// A nil Cluster defaults to one named after the control plane, and a nil MachinePool to one named after its pool.
+func TestConvertDefaultsNilClusterAndMachinePool(t *testing.T) {
+	g := NewWithT(t)
+	cp := controlPlane("nilcluster", nil)
+	ammp := pool("syspool", "System", 1, nil).InfraMachinePool
+
+	got, err := managed.Convert(testCtx, cp, []managed.PoolInput{{InfraMachinePool: ammp}}, managed.ConvertOptions{})
+	g.Expect(err).NotTo(HaveOccurred())
+
+	want, err := managed.Convert(testCtx, cp, []managed.PoolInput{{
+		InfraMachinePool: ammp,
+		MachinePool:      &clusterv1.MachinePool{ObjectMeta: metav1.ObjectMeta{Name: "syspool", Namespace: "default"}},
+	}}, managed.ConvertOptions{Cluster: &clusterv1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "nilcluster", Namespace: "default"}}})
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(got.ManagedCluster.Spec).To(Equal(want.ManagedCluster.Spec))
+	g.Expect(got.AgentPools[0].Spec).To(Equal(want.AgentPools[0].Spec))
+
+	_, err = managed.Convert(testCtx, cp, []managed.PoolInput{{}}, managed.ConvertOptions{})
+	g.Expect(err).To(MatchError(ContainSubstring("InfraMachinePool must not be nil")))
+}

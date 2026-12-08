@@ -321,3 +321,24 @@ func TestConvertRejectsPreview(t *testing.T) {
 	_, err := managed.Convert(testCtx, cp, nil, managed.ConvertOptions{})
 	g.Expect(err).To(MatchError(ContainSubstring("enablePreviewFeatures")))
 }
+
+func TestConvertKeepsLiveAgentPoolCountAndSkipsCredentialAnnotation(t *testing.T) {
+	g := NewWithT(t)
+	cp := controlPlane("live", nil)
+	pools := []managed.PoolInput{pool("autopool", "System", 2, func(m *infrav1.AzureManagedMachinePool) {
+		m.Spec.Scaling = &infrav1.ManagedMachinePoolScaling{MinSize: ptr.To(1), MaxSize: ptr.To(10)}
+	})}
+	existing := &asocontainerservicev1.ManagedClustersAgentPool{
+		Status: asocontainerservicev1.ManagedClustersAgentPool_STATUS{Count: ptr.To(7)},
+	}
+
+	got, err := managed.Convert(testCtx, cp, pools, managed.ConvertOptions{
+		Cluster:            testCluster("live"),
+		ExistingAgentPools: map[string]genruntime.MetaObject{"autopool": existing},
+	})
+	g.Expect(err).NotTo(HaveOccurred())
+	// An autoscaled pool keeps the live node count instead of resetting it to MachinePool replicas.
+	g.Expect(got.AgentPools[0].Spec.Count).To(Equal(ptr.To(7)))
+	g.Expect(got.ManagedCluster.GetAnnotations()).NotTo(HaveKey(managed.CredentialFromAnnotation))
+	g.Expect(got.AgentPools[0].GetAnnotations()).NotTo(HaveKey(managed.CredentialFromAnnotation))
+}

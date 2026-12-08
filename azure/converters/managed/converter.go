@@ -45,10 +45,11 @@ import (
 // CredentialFromAnnotation names the Secret ASO authenticates with for a resource.
 const CredentialFromAnnotation = "serviceoperator.azure.com/credential-from"
 
-// ReconcilePolicyAnnotation and ReconcilePolicySkip are stamped on every emitted network object.
+// ReconcilePolicyAnnotation is stamped on every emitted network object.
 const (
 	ReconcilePolicyAnnotation = "serviceoperator.azure.com/reconcile-policy"
 	ReconcilePolicySkip       = "skip"
+	ReconcilePolicyManage     = "manage"
 )
 
 var scheme = func() *runtime.Scheme {
@@ -73,6 +74,11 @@ type ConvertOptions struct {
 	CredentialSecretName string
 	// EmitNetworkResources emits the ResourceGroup(s), VirtualNetwork and Subnet the legacy controller creates.
 	EmitNetworkResources bool
+	// VNetReconcilePolicy is the reconcile-policy of the emitted VirtualNetwork and Subnet, required with
+	// EmitNetworkResources: ReconcilePolicySkip for a user-brought VNet (ASO never creates or deletes it),
+	// ReconcilePolicyManage for one CAPZ creates (dynamic VNet; ASO creates it and deletes it with the cluster).
+	// Only the caller knows which; the converter cannot tell once defaulting has run.
+	VNetReconcilePolicy string
 	// ResourceManagerEndpoint is the ARM endpoint of the cluster's cloud. The legacy scope uses it, together with
 	// spec.azureEnvironment == AzureUSSecretCloud, to normalize the region of the network objects.
 	ResourceManagerEndpoint string
@@ -91,7 +97,7 @@ type ConvertedCluster struct {
 	// AgentPools has one entry per input pool, in input order; each goes in its AzureASOManagedMachinePool.
 	AgentPools []*asocontainerservicev1.ManagedClustersAgentPool
 	// ResourceGroups, VirtualNetwork and Subnet go in AzureASOManagedCluster.spec.resources (EmitNetworkResources
-	// only). They carry reconcile-policy: skip so ASO never deletes pre-existing resources.
+	// only). ResourceGroups carry reconcile-policy: skip; VirtualNetwork and Subnet carry opts.VNetReconcilePolicy.
 	ResourceGroups []*asoresourcesv1.ResourceGroup
 	VirtualNetwork *asonetworkv1.VirtualNetwork
 	Subnet         *asonetworkv1.VirtualNetworksSubnet
@@ -179,6 +185,9 @@ func Convert(ctx context.Context, legacyCP *infrav1.AzureManagedControlPlane, le
 	if !opts.EmitNetworkResources {
 		return out, nil
 	}
+	if p := opts.VNetReconcilePolicy; p != ReconcilePolicySkip && p != ReconcilePolicyManage {
+		return nil, fmt.Errorf("VNetReconcilePolicy must be %q or %q with EmitNetworkResources, got %q", ReconcilePolicySkip, ReconcilePolicyManage, p)
+	}
 	for _, s := range cpScope.GroupSpecs() {
 		rg, err := build(ctx, s, nil, cp.Namespace, opts.CredentialSecretName)
 		if err != nil {
@@ -193,13 +202,13 @@ func Convert(ctx context.Context, legacyCP *infrav1.AzureManagedControlPlane, le
 		return nil, fmt.Errorf("building Subnet: %w", err)
 	}
 	// The legacy reconciler only lets ASO manage (and so delete) these when Azure reports them missing or
-	// they carry the CAPZ owned tag; the converter cannot check either. Palette AKS resource groups and VNets
-	// are pre-existing, user-chosen ones, so default to skip. Callers that created them may set manage.
+	// they carry the CAPZ owned tag; the converter cannot check either. Palette AKS resource groups are
+	// pre-existing, so skip. The VNet is pre-existing or CAPZ-created depending on the cluster: caller decides.
 	for _, rg := range out.ResourceGroups {
 		setAnnotation(rg, ReconcilePolicyAnnotation, ReconcilePolicySkip)
 	}
-	setAnnotation(out.VirtualNetwork, ReconcilePolicyAnnotation, ReconcilePolicySkip)
-	setAnnotation(out.Subnet, ReconcilePolicyAnnotation, ReconcilePolicySkip)
+	setAnnotation(out.VirtualNetwork, ReconcilePolicyAnnotation, opts.VNetReconcilePolicy)
+	setAnnotation(out.Subnet, ReconcilePolicyAnnotation, opts.VNetReconcilePolicy)
 	return out, nil
 }
 

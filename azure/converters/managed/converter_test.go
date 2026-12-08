@@ -266,6 +266,7 @@ func TestConvertMatchesLegacy(t *testing.T) {
 				Cluster:                 cluster,
 				CredentialSecretName:    "aso-secret",
 				EmitNetworkResources:    true,
+				VNetReconcilePolicy:     managed.ReconcilePolicySkip,
 				ResourceManagerEndpoint: tt.armEndpoint,
 			})
 			g.Expect(err).NotTo(HaveOccurred())
@@ -327,6 +328,27 @@ func TestConvertRejectsPreview(t *testing.T) {
 	cp := controlPlane("preview", func(cp *infrav1.AzureManagedControlPlane) { cp.Spec.EnablePreviewFeatures = ptr.To(true) })
 	_, err := managed.Convert(testCtx, cp, nil, managed.ConvertOptions{})
 	g.Expect(err).To(MatchError(ContainSubstring("enablePreviewFeatures")))
+}
+
+// A dynamic VNet (Palette sends no VNet name, so defaulting names it after the cluster) must be created by
+// ASO: the caller asks for manage on the VNet and Subnet, while resource groups stay skip.
+func TestConvertVNetReconcilePolicy(t *testing.T) {
+	g := NewWithT(t)
+	cp := controlPlane("dyn", nil)
+	pools := []managed.PoolInput{pool("syspool", "System", 1, nil)}
+	opts := managed.ConvertOptions{Cluster: testCluster("dyn"), EmitNetworkResources: true}
+
+	_, err := managed.Convert(testCtx, cp, pools, opts)
+	g.Expect(err).To(MatchError(ContainSubstring("VNetReconcilePolicy")))
+
+	opts.VNetReconcilePolicy = managed.ReconcilePolicyManage
+	got, err := managed.Convert(testCtx, cp, pools, opts)
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(got.VirtualNetwork.GetAnnotations()).To(HaveKeyWithValue(managed.ReconcilePolicyAnnotation, managed.ReconcilePolicyManage))
+	g.Expect(got.Subnet.GetAnnotations()).To(HaveKeyWithValue(managed.ReconcilePolicyAnnotation, managed.ReconcilePolicyManage))
+	for _, rg := range got.ResourceGroups {
+		g.Expect(rg.GetAnnotations()).To(HaveKeyWithValue(managed.ReconcilePolicyAnnotation, managed.ReconcilePolicySkip))
+	}
 }
 
 func TestConvertRejectsEmptySSHPublicKey(t *testing.T) {

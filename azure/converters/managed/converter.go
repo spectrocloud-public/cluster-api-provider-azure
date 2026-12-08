@@ -77,7 +77,9 @@ type ConvertOptions struct {
 	// VNetReconcilePolicy is the reconcile-policy of the emitted VirtualNetwork and Subnet, required with
 	// EmitNetworkResources: ReconcilePolicySkip for a user-brought VNet (ASO never creates or deletes it),
 	// ReconcilePolicyManage for one CAPZ creates (dynamic VNet; ASO creates it and deletes it with the cluster).
-	// Only the caller knows which; the converter cannot tell once defaulting has run.
+	// Only the caller knows which; the converter cannot tell once defaulting has run. Legacy adopts any
+	// network object missing in Azure, so do not key on "VNet name empty" alone: pass skip only for a VNet
+	// that exists in Azure. ResourceGroups are always skip, so they must already exist.
 	VNetReconcilePolicy string
 	// ResourceManagerEndpoint is the ARM endpoint of the cluster's cloud. The legacy scope uses it, together with
 	// spec.azureEnvironment == AzureUSSecretCloud, to normalize the region of the network objects.

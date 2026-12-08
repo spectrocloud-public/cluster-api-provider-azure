@@ -240,12 +240,6 @@ func PatchedParameters[T genruntime.MetaObject](ctx context.Context, scheme *run
 	return applyPatches(scheme, spec, parameters)
 }
 
-// ApplyPatches sets the GroupVersionKind on parameters and applies the spec's ExtraPatches (if it is a
-// Patcher) exactly as the ASO reconciler does before creating or updating the resource.
-func ApplyPatches[T genruntime.MetaObject](scheme *runtime.Scheme, spec azure.ASOResourceSpecGetter[T], parameters T) (T, error) {
-	return applyPatches(scheme, spec, parameters)
-}
-
 func applyPatches[T genruntime.MetaObject](scheme *runtime.Scheme, spec azure.ASOResourceSpecGetter[T], parameters T) (T, error) {
 	p, ok := spec.(Patcher)
 	if !ok {

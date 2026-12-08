@@ -45,6 +45,12 @@ import (
 // CredentialFromAnnotation names the Secret ASO authenticates with for a resource.
 const CredentialFromAnnotation = "serviceoperator.azure.com/credential-from"
 
+// ReconcilePolicyAnnotation and ReconcilePolicySkip are stamped on every emitted network object.
+const (
+	ReconcilePolicyAnnotation = "serviceoperator.azure.com/reconcile-policy"
+	ReconcilePolicySkip       = "skip"
+)
+
 var scheme = func() *runtime.Scheme {
 	s := runtime.NewScheme()
 	utilruntime.Must(asocontainerservicev1.AddToScheme(s))
@@ -84,7 +90,8 @@ type ConvertedCluster struct {
 	ManagedCluster *asocontainerservicev1.ManagedCluster
 	// AgentPools has one entry per input pool, in input order; each goes in its AzureASOManagedMachinePool.
 	AgentPools []*asocontainerservicev1.ManagedClustersAgentPool
-	// ResourceGroups, VirtualNetwork and Subnet go in AzureASOManagedCluster.spec.resources (EmitNetworkResources only).
+	// ResourceGroups, VirtualNetwork and Subnet go in AzureASOManagedCluster.spec.resources (EmitNetworkResources
+	// only). They carry reconcile-policy: skip so ASO never deletes pre-existing resources.
 	ResourceGroups []*asoresourcesv1.ResourceGroup
 	VirtualNetwork *asonetworkv1.VirtualNetwork
 	Subnet         *asonetworkv1.VirtualNetworksSubnet
@@ -99,6 +106,11 @@ func Convert(ctx context.Context, legacyCP *infrav1.AzureManagedControlPlane, le
 	}
 	if ptr.Deref(legacyCP.Spec.EnablePreviewFeatures, false) {
 		return nil, errors.New("spec.enablePreviewFeatures is not supported: converter output is pinned to containerservice v1api20250801")
+	}
+	if k := legacyCP.Spec.SSHPublicKey; k != nil && *k == "" {
+		// The webhook generates (and persists) a random key once at admission; here it would change on every
+		// call. Pass the persisted key, or nil for no linuxProfile.
+		return nil, errors.New("spec.sshPublicKey must not be empty: pass the persisted key, or nil to omit linuxProfile")
 	}
 	cluster := opts.Cluster
 	if cluster == nil {
@@ -180,17 +192,22 @@ func Convert(ctx context.Context, legacyCP *infrav1.AzureManagedControlPlane, le
 	if out.Subnet, err = build(ctx, cpScope.SubnetSpecs()[0], nil, cp.Namespace, opts.CredentialSecretName); err != nil {
 		return nil, fmt.Errorf("building Subnet: %w", err)
 	}
+	// The legacy reconciler only lets ASO manage (and so delete) these when Azure reports them missing or
+	// they carry the CAPZ owned tag; the converter cannot check either. Palette AKS resource groups and VNets
+	// are pre-existing, user-chosen ones, so default to skip. Callers that created them may set manage.
+	for _, rg := range out.ResourceGroups {
+		setAnnotation(rg, ReconcilePolicyAnnotation, ReconcilePolicySkip)
+	}
+	setAnnotation(out.VirtualNetwork, ReconcilePolicyAnnotation, ReconcilePolicySkip)
+	setAnnotation(out.Subnet, ReconcilePolicyAnnotation, ReconcilePolicySkip)
 	return out, nil
 }
 
 // build runs Parameters() and the legacy ASO reconciler's patch step, then sets what embedding needs.
 func build[T genruntime.MetaObject](ctx context.Context, spec azure.ASOResourceSpecGetter[T], existing T, namespace, secret string) (T, error) {
 	var zero T
-	obj, err := spec.Parameters(ctx, existing)
+	obj, err := aso.PatchedParameters(ctx, scheme, spec, existing)
 	if err != nil {
-		return zero, err
-	}
-	if obj, err = aso.ApplyPatches(scheme, spec, obj); err != nil {
 		return zero, err
 	}
 	gvks, _, err := scheme.ObjectKinds(obj)
@@ -201,12 +218,16 @@ func build[T genruntime.MetaObject](ctx context.Context, spec azure.ASOResourceS
 	obj.SetName(spec.ResourceRef().GetName())
 	obj.SetNamespace(namespace)
 	if secret != "" {
-		anns := obj.GetAnnotations()
-		if anns == nil {
-			anns = map[string]string{}
-		}
-		anns[CredentialFromAnnotation] = secret
-		obj.SetAnnotations(anns)
+		setAnnotation(obj, CredentialFromAnnotation, secret)
 	}
 	return obj, nil
+}
+
+func setAnnotation(obj genruntime.MetaObject, key, value string) {
+	anns := obj.GetAnnotations()
+	if anns == nil {
+		anns = map[string]string{}
+	}
+	anns[key] = value
+	obj.SetAnnotations(anns)
 }

@@ -103,9 +103,7 @@ func legacyScheme(g Gomega) *runtime.Scheme {
 }
 
 func legacyApply[T genruntime.MetaObject](g Gomega, s *runtime.Scheme, spec azure.ASOResourceSpecGetter[T]) T {
-	obj, err := spec.Parameters(testCtx, *new(T))
-	g.Expect(err).NotTo(HaveOccurred())
-	obj, err = aso.ApplyPatches(s, spec, obj)
+	obj, err := aso.PatchedParameters(testCtx, s, spec, *new(T))
 	g.Expect(err).NotTo(HaveOccurred())
 	return obj
 }
@@ -293,6 +291,15 @@ func TestConvertMatchesLegacy(t *testing.T) {
 				g.Expect(obj.GetNamespace()).To(Equal("default"))
 				g.Expect(obj.GetAnnotations()).To(HaveKeyWithValue(managed.CredentialFromAnnotation, "aso-secret"))
 			}
+			// Network objects may be pre-existing customer resources: ASO must not adopt and delete them.
+			network := []genruntime.MetaObject{got.VirtualNetwork, got.Subnet}
+			for _, rg := range got.ResourceGroups {
+				network = append(network, rg)
+			}
+			for _, obj := range network {
+				g.Expect(obj.GetAnnotations()).To(HaveKeyWithValue(managed.ReconcilePolicyAnnotation, managed.ReconcilePolicySkip))
+			}
+			g.Expect(got.ManagedCluster.GetAnnotations()).NotTo(HaveKey(managed.ReconcilePolicyAnnotation))
 			tt.check(g, got)
 		})
 	}
@@ -320,6 +327,19 @@ func TestConvertRejectsPreview(t *testing.T) {
 	cp := controlPlane("preview", func(cp *infrav1.AzureManagedControlPlane) { cp.Spec.EnablePreviewFeatures = ptr.To(true) })
 	_, err := managed.Convert(testCtx, cp, nil, managed.ConvertOptions{})
 	g.Expect(err).To(MatchError(ContainSubstring("enablePreviewFeatures")))
+}
+
+func TestConvertRejectsEmptySSHPublicKey(t *testing.T) {
+	g := NewWithT(t)
+	cp := controlPlane("nokey", func(cp *infrav1.AzureManagedControlPlane) { cp.Spec.SSHPublicKey = ptr.To("") })
+	_, err := managed.Convert(testCtx, cp, nil, managed.ConvertOptions{})
+	g.Expect(err).To(MatchError(ContainSubstring("sshPublicKey")))
+
+	// nil means no key: deterministic output without a linuxProfile.
+	cp.Spec.SSHPublicKey = nil
+	got, err := managed.Convert(testCtx, cp, []managed.PoolInput{pool("syspool", "System", 1, nil)}, managed.ConvertOptions{Cluster: testCluster("nokey")})
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(got.ManagedCluster.Spec.LinuxProfile).To(BeNil())
 }
 
 func TestConvertKeepsLiveAgentPoolCountAndSkipsCredentialAnnotation(t *testing.T) {

@@ -29,7 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	infrav1 "sigs.k8s.io/cluster-api-provider-azure/api/v1beta1"
-	apiinternal "sigs.k8s.io/cluster-api-provider-azure/internal/api/v1beta1"
+	"sigs.k8s.io/cluster-api-provider-azure/azure/converters/managed/defaults"
 	webhookutils "sigs.k8s.io/cluster-api-provider-azure/util/webhook"
 )
 
@@ -62,22 +62,9 @@ type AzureManagedControlPlaneWebhook struct {
 
 // Default implements webhook.Defaulter so a webhook will be registered for the type.
 func (mw *AzureManagedControlPlaneWebhook) Default(_ context.Context, m *infrav1.AzureManagedControlPlane) error {
-	m.Spec.Version = apiinternal.NormalizeVersion(m.Spec.Version)
-	m.Spec.SKU = apiinternal.DefaultSku(mw.logger, m.Spec.SKU)
-	m.Spec.FleetsMember = apiinternal.DefaultFleetsMember(m.Spec.FleetsMember, m.Labels)
-
-	if err := apiinternal.SetDefaultAzureManagedControlPlaneSSHPublicKey(m); err != nil {
+	if err := defaults.AzureManagedControlPlane(mw.logger, m); err != nil {
 		ctrl.Log.WithName("AzureManagedControlPlaneWebHookLogger").Error(err, "setDefaultSSHPublicKey failed")
 	}
-
-	apiinternal.SetDefaultAzureManagedControlPlaneResourceGroupName(m)
-	apiinternal.SetDefaultAzureManagedControlPlaneNodeResourceGroupName(m)
-	apiinternal.SetDefaultAzureManagedControlPlaneVirtualNetwork(m)
-	apiinternal.SetDefaultAzureManagedControlPlaneSubnet(m)
-	apiinternal.SetDefaultAzureManagedControlPlaneOIDCIssuerProfile(m)
-	apiinternal.SetDefaultAzureManagedControlPlaneDNSPrefix(m)
-	apiinternal.SetDefaultAzureManagedControlPlaneAKSExtensions(m)
-
 	return nil
 }
 

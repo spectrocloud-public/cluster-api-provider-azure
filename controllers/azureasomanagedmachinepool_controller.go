@@ -22,7 +22,9 @@ import (
 	"slices"
 
 	asocontainerservicev1 "github.com/Azure/azure-service-operator/v2/api/containerservice/v1api20250801"
+	asoannotations "github.com/Azure/azure-service-operator/v2/pkg/common/annotations"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -338,6 +340,42 @@ func (r *AzureASOManagedMachinePoolReconciler) reconcileDelete(ctx context.Conte
 		}
 		if len(asoManagedMachinePool.Status.Resources) > 0 {
 			return ctrl.Result{}, nil
+		}
+	} else {
+		// Same race as upstream #6447 (fork #185) on the legacy AzureManagedMachinePool: once this
+		// finalizer is gone the ManagedClustersAgentPool is garbage collected, and ASO would issue an
+		// Azure delete against a cluster that is itself deleting (and may lose its credential Secret
+		// mid-way), leaving the ASO finalizer and the namespace stuck. Pause it so ASO drops its
+		// finalizer without calling Azure; AKS deletes the pool with the cluster.
+		resources, err := mutators.ToUnstructured(ctx, asoManagedMachinePool.Spec.Resources)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		// Pause with a merge-patch on the live object rather than ResourceReconciler.Pause: an SSA apply of
+		// the full spec would re-create an agent pool ASO already removed (an orphan, or Forbidden in a
+		// terminating namespace, which keeps this finalizer forever). A patch cannot create.
+		for _, res := range resources {
+			live := &unstructured.Unstructured{}
+			live.SetGroupVersionKind(res.GroupVersionKind())
+			err := r.Get(ctx, client.ObjectKey{Namespace: asoManagedMachinePool.Namespace, Name: res.GetName()}, live)
+			if meta.IsNoMatchError(err) {
+				// The ASO CRD is gone (teardown), so nothing of this kind is left to pause.
+				log.Info("skipping pause, resource kind is not served", "resource", res.GetName(), "kind", res.GetKind())
+				continue
+			}
+			if err == nil {
+				before := live.DeepCopy()
+				anns := live.GetAnnotations()
+				if anns == nil {
+					anns = map[string]string{}
+				}
+				anns[asoannotations.ReconcilePolicy] = string(asoannotations.ReconcilePolicySkip)
+				live.SetAnnotations(anns)
+				err = r.Patch(ctx, live, client.MergeFrom(before))
+			}
+			if client.IgnoreNotFound(err) != nil {
+				return ctrl.Result{}, fmt.Errorf("failed to pause resources before deletion: %w", err)
+			}
 		}
 	}
 

@@ -28,6 +28,7 @@ import (
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -659,273 +660,136 @@ func TestAzureASOManagedMachinePoolReconcile(t *testing.T) {
 		g.Expect(result).To(Equal(ctrl.Result{}))
 	})
 
-	t.Run("pauses resources instead of deleting them when the Cluster is deleting", func(t *testing.T) {
-		g := NewGomegaWithT(t)
-
+	// deletingClusterFixture returns a deleting Cluster, its MachinePool and an AzureASOManagedMachinePool
+	// whose spec lists one agent pool per name.
+	deletingClusterFixture := func(g Gomega, poolNames ...string) (*clusterv1.Cluster, *clusterv1.MachinePool, *infrav1.AzureASOManagedMachinePool) {
+		deleted := &metav1.Time{Time: time.Date(1, 0, 0, 0, 0, 0, 0, time.UTC)}
 		cluster := &clusterv1.Cluster{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:              "cluster",
 				Namespace:         "ns",
-				DeletionTimestamp: &metav1.Time{Time: time.Date(1, 0, 0, 0, 0, 0, 0, time.UTC)},
+				DeletionTimestamp: deleted,
 				Finalizers:        []string{clusterv1.ClusterFinalizer},
 			},
 			Spec: clusterv1.ClusterSpec{
 				ControlPlaneRef: clusterv1.ContractVersionedObjectReference{
 					APIGroup: infrav1.GroupVersion.Group,
 					Kind:     infrav1.AzureASOManagedControlPlaneKind,
-				},
-			},
-		}
-		asoManagedMachinePool := &infrav1.AzureASOManagedMachinePool{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      "ammp",
-				Namespace: cluster.Namespace,
-				OwnerReferences: []metav1.OwnerReference{
-					{
-						APIVersion: clusterv1.GroupVersion.Identifier(),
-						Kind:       "MachinePool",
-						Name:       "mp",
-					},
-				},
-				DeletionTimestamp: &metav1.Time{Time: time.Date(1, 0, 0, 0, 0, 0, 0, time.UTC)},
-				Finalizers: []string{
-					clusterv1.ClusterFinalizer,
 				},
 			},
 		}
 		machinePool := &clusterv1.MachinePool{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      "mp",
-				Namespace: cluster.Namespace,
-				Labels: map[string]string{
-					clusterv1.ClusterNameLabel: "cluster",
-				},
+				Namespace: "ns",
+				Labels:    map[string]string{clusterv1.ClusterNameLabel: "cluster"},
 			},
 		}
-		c := fakeClientBuilder().
-			WithObjects(asoManagedMachinePool, machinePool, cluster).
-			Build()
-		paused := false
-		r := &AzureASOManagedMachinePoolReconciler{
-			Client: c,
-			newResourceReconciler: func(_ *infrav1.AzureASOManagedMachinePool, _ []*unstructured.Unstructured) resourceReconciler {
-				return &fakeResourceReconciler{
-					pauseFunc: func(_ context.Context, _ client.Object) error {
-						paused = true
-						return nil
-					},
-					deleteFunc: func(_ context.Context, _ client.Object) error {
-						return errors.New("Delete must not be called while the Cluster is deleting")
-					},
-				}
-			},
+		var resources []runtime.RawExtension
+		for _, name := range poolNames {
+			resources = append(resources, runtime.RawExtension{Raw: apJSON(g, &asocontainerservicev1.ManagedClustersAgentPool{ObjectMeta: metav1.ObjectMeta{Name: name}})})
 		}
-		result, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(asoManagedMachinePool)})
-		g.Expect(err).NotTo(HaveOccurred())
-		g.Expect(result).To(Equal(ctrl.Result{}))
-		g.Expect(paused).To(BeTrue())
-		g.Expect(apierrors.IsNotFound(c.Get(ctx, client.ObjectKeyFromObject(asoManagedMachinePool), asoManagedMachinePool))).To(BeTrue())
-	})
-
-	t.Run("keeps the finalizer when pausing resources fails while the Cluster is deleting", func(t *testing.T) {
-		g := NewGomegaWithT(t)
-
-		cluster := &clusterv1.Cluster{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:              "cluster",
-				Namespace:         "ns",
-				DeletionTimestamp: &metav1.Time{Time: time.Date(1, 0, 0, 0, 0, 0, 0, time.UTC)},
-				Finalizers:        []string{clusterv1.ClusterFinalizer},
-			},
-			Spec: clusterv1.ClusterSpec{
-				ControlPlaneRef: clusterv1.ContractVersionedObjectReference{
-					APIGroup: infrav1.GroupVersion.Group,
-					Kind:     infrav1.AzureASOManagedControlPlaneKind,
-				},
-			},
-		}
-		asoManagedMachinePool := &infrav1.AzureASOManagedMachinePool{
+		ammp := &infrav1.AzureASOManagedMachinePool{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      "ammp",
-				Namespace: cluster.Namespace,
+				Namespace: "ns",
 				OwnerReferences: []metav1.OwnerReference{
-					{
-						APIVersion: clusterv1.GroupVersion.Identifier(),
-						Kind:       "MachinePool",
-						Name:       "mp",
-					},
+					{APIVersion: clusterv1.GroupVersion.Identifier(), Kind: "MachinePool", Name: "mp"},
 				},
-				DeletionTimestamp: &metav1.Time{Time: time.Date(1, 0, 0, 0, 0, 0, 0, time.UTC)},
-				Finalizers: []string{
-					clusterv1.ClusterFinalizer,
-				},
+				DeletionTimestamp: deleted,
+				Finalizers:        []string{clusterv1.ClusterFinalizer},
 			},
 			Spec: infrav1.AzureASOManagedMachinePoolSpec{
-				AzureASOManagedMachinePoolTemplateResourceSpec: infrav1.AzureASOManagedMachinePoolTemplateResourceSpec{
-					Resources: []runtime.RawExtension{
-						{
-							Raw: apJSON(g, &asocontainerservicev1.ManagedClustersAgentPool{
-								ObjectMeta: metav1.ObjectMeta{
-									Name: "ap",
-								},
-							}),
-						},
-					},
-				},
+				AzureASOManagedMachinePoolTemplateResourceSpec: infrav1.AzureASOManagedMachinePoolTemplateResourceSpec{Resources: resources},
 			},
 		}
-		machinePool := &clusterv1.MachinePool{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      "mp",
-				Namespace: cluster.Namespace,
-				Labels: map[string]string{
-					clusterv1.ClusterNameLabel: "cluster",
-				},
+		return cluster, machinePool, ammp
+	}
+	liveAgentPool := func(name string) *asocontainerservicev1.ManagedClustersAgentPool {
+		return &asocontainerservicev1.ManagedClustersAgentPool{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "ns"}}
+	}
+	noDeleteReconciler := func(_ *infrav1.AzureASOManagedMachinePool, _ []*unstructured.Unstructured) resourceReconciler {
+		return &fakeResourceReconciler{
+			deleteFunc: func(_ context.Context, _ client.Object) error {
+				return errors.New("Delete must not be called while the Cluster is deleting")
 			},
 		}
-		agentPool := &asocontainerservicev1.ManagedClustersAgentPool{
-			ObjectMeta: metav1.ObjectMeta{Name: "ap", Namespace: cluster.Namespace},
-		}
-		c := fakeClientBuilder().
-			WithObjects(asoManagedMachinePool, machinePool, cluster, agentPool).
-			Build()
-		var pausedResources []*unstructured.Unstructured
-		r := &AzureASOManagedMachinePoolReconciler{
-			Client: c,
-			newResourceReconciler: func(_ *infrav1.AzureASOManagedMachinePool, resources []*unstructured.Unstructured) resourceReconciler {
-				return &fakeResourceReconciler{
-					pauseFunc: func(_ context.Context, _ client.Object) error {
-						pausedResources = resources
-						return errors.New("pause failed")
-					},
-				}
-			},
-		}
-		_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(asoManagedMachinePool)})
-		g.Expect(err).To(MatchError(ContainSubstring("pause failed")))
-		g.Expect(pausedResources).To(HaveLen(1))
-		g.Expect(pausedResources[0].GetName()).To(Equal("ap"))
-		g.Expect(c.Get(ctx, client.ObjectKeyFromObject(asoManagedMachinePool), asoManagedMachinePool)).To(Succeed())
-		g.Expect(asoManagedMachinePool.GetFinalizers()).To(ContainElement(clusterv1.ClusterFinalizer))
-	})
+	}
+	finalizerRemoved := func(g Gomega, c client.Client, ammp *infrav1.AzureASOManagedMachinePool) {
+		g.Expect(apierrors.IsNotFound(c.Get(ctx, client.ObjectKeyFromObject(ammp), ammp))).To(BeTrue())
+	}
+	finalizerKept := func(g Gomega, c client.Client, ammp *infrav1.AzureASOManagedMachinePool) {
+		g.Expect(c.Get(ctx, client.ObjectKeyFromObject(ammp), ammp)).To(Succeed())
+		g.Expect(ammp.GetFinalizers()).To(ContainElement(clusterv1.ClusterFinalizer))
+	}
 
 	t.Run("pauses only agent pools that still exist when the Cluster is deleting", func(t *testing.T) {
 		g := NewGomegaWithT(t)
+		cluster, machinePool, ammp := deletingClusterFixture(g, "ap-live", "ap-gone")
+		live := liveAgentPool("ap-live")
+		c := fakeClientBuilder().WithObjects(ammp, machinePool, cluster, live).Build()
+		r := &AzureASOManagedMachinePoolReconciler{Client: c, newResourceReconciler: noDeleteReconciler}
 
-		cluster := &clusterv1.Cluster{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:              "cluster",
-				Namespace:         "ns",
-				DeletionTimestamp: &metav1.Time{Time: time.Date(1, 0, 0, 0, 0, 0, 0, time.UTC)},
-				Finalizers:        []string{clusterv1.ClusterFinalizer},
-			},
-			Spec: clusterv1.ClusterSpec{
-				ControlPlaneRef: clusterv1.ContractVersionedObjectReference{
-					APIGroup: infrav1.GroupVersion.Group,
-					Kind:     infrav1.AzureASOManagedControlPlaneKind,
-				},
-			},
-		}
-		asoManagedMachinePool := &infrav1.AzureASOManagedMachinePool{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      "ammp",
-				Namespace: cluster.Namespace,
-				OwnerReferences: []metav1.OwnerReference{
-					{
-						APIVersion: clusterv1.GroupVersion.Identifier(),
-						Kind:       "MachinePool",
-						Name:       "mp",
-					},
-				},
-				DeletionTimestamp: &metav1.Time{Time: time.Date(1, 0, 0, 0, 0, 0, 0, time.UTC)},
-				Finalizers:        []string{clusterv1.ClusterFinalizer},
-			},
-			Spec: infrav1.AzureASOManagedMachinePoolSpec{
-				AzureASOManagedMachinePoolTemplateResourceSpec: infrav1.AzureASOManagedMachinePoolTemplateResourceSpec{
-					Resources: []runtime.RawExtension{
-						{Raw: apJSON(g, &asocontainerservicev1.ManagedClustersAgentPool{ObjectMeta: metav1.ObjectMeta{Name: "ap-live"}})},
-						{Raw: apJSON(g, &asocontainerservicev1.ManagedClustersAgentPool{ObjectMeta: metav1.ObjectMeta{Name: "ap-gone"}})},
-					},
-				},
-			},
-		}
-		machinePool := &clusterv1.MachinePool{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      "mp",
-				Namespace: cluster.Namespace,
-				Labels:    map[string]string{clusterv1.ClusterNameLabel: "cluster"},
-			},
-		}
-		liveAgentPool := &asocontainerservicev1.ManagedClustersAgentPool{
-			ObjectMeta: metav1.ObjectMeta{Name: "ap-live", Namespace: cluster.Namespace},
-		}
-		c := fakeClientBuilder().
-			WithObjects(asoManagedMachinePool, machinePool, cluster, liveAgentPool).
-			Build()
-		r := &AzureASOManagedMachinePoolReconciler{
-			Client: c,
-			newResourceReconciler: func(owner *infrav1.AzureASOManagedMachinePool, resources []*unstructured.Unstructured) resourceReconciler {
-				return &ResourceReconciler{Client: c, resources: resources, owner: owner}
-			},
-		}
-		_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(asoManagedMachinePool)})
+		_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(ammp)})
 		g.Expect(err).NotTo(HaveOccurred())
-		g.Expect(apierrors.IsNotFound(c.Get(ctx, client.ObjectKeyFromObject(asoManagedMachinePool), asoManagedMachinePool))).To(BeTrue())
-
-		g.Expect(c.Get(ctx, client.ObjectKeyFromObject(liveAgentPool), liveAgentPool)).To(Succeed())
-		g.Expect(liveAgentPool.GetAnnotations()).To(HaveKeyWithValue("serviceoperator.azure.com/reconcile-policy", "skip"))
+		finalizerRemoved(g, c, ammp)
+		g.Expect(c.Get(ctx, client.ObjectKeyFromObject(live), live)).To(Succeed())
+		g.Expect(live.GetAnnotations()).To(HaveKeyWithValue("serviceoperator.azure.com/reconcile-policy", "skip"))
 		// Pausing must not re-create an agent pool ASO already removed.
-		gone := &asocontainerservicev1.ManagedClustersAgentPool{}
-		g.Expect(apierrors.IsNotFound(c.Get(ctx, client.ObjectKey{Namespace: "ns", Name: "ap-gone"}, gone))).To(BeTrue())
+		g.Expect(apierrors.IsNotFound(c.Get(ctx, client.ObjectKey{Namespace: "ns", Name: "ap-gone"}, &asocontainerservicev1.ManagedClustersAgentPool{}))).To(BeTrue())
 	})
+
+	t.Run("drops the finalizer when the agent pool disappears between the check and the pause", func(t *testing.T) {
+		g := NewGomegaWithT(t)
+		cluster, machinePool, ammp := deletingClusterFixture(g, "ap")
+		c := fakeClientBuilder().
+			WithObjects(ammp, machinePool, cluster, liveAgentPool("ap")).
+			WithInterceptorFuncs(interceptor.Funcs{
+				Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
+					if obj.GetName() == "ap" {
+						// ASO finished deleting the pool after the Get.
+						if err := c.Delete(ctx, obj); err != nil {
+							return err
+						}
+					}
+					return c.Patch(ctx, obj, patch, opts...)
+				},
+			}).
+			Build()
+		r := &AzureASOManagedMachinePoolReconciler{Client: c, newResourceReconciler: noDeleteReconciler}
+
+		_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(ammp)})
+		g.Expect(err).NotTo(HaveOccurred())
+		finalizerRemoved(g, c, ammp)
+		g.Expect(apierrors.IsNotFound(c.Get(ctx, client.ObjectKey{Namespace: "ns", Name: "ap"}, &asocontainerservicev1.ManagedClustersAgentPool{}))).To(BeTrue())
+	})
+
+	t.Run("drops the finalizer when the agent pool CRD is no longer served", func(t *testing.T) {
+		g := NewGomegaWithT(t)
+		cluster, machinePool, ammp := deletingClusterFixture(g, "ap")
+		c := fakeClientBuilder().
+			WithObjects(ammp, machinePool, cluster).
+			WithInterceptorFuncs(interceptor.Funcs{
+				Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+					if key.Name == "ap" {
+						return &meta.NoKindMatchError{GroupKind: asocontainerservicev1.GroupVersion.WithKind("ManagedClustersAgentPool").GroupKind()}
+					}
+					return c.Get(ctx, key, obj, opts...)
+				},
+			}).
+			Build()
+		r := &AzureASOManagedMachinePoolReconciler{Client: c, newResourceReconciler: noDeleteReconciler}
+
+		_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(ammp)})
+		g.Expect(err).NotTo(HaveOccurred())
+		finalizerRemoved(g, c, ammp)
+	})
+
 	t.Run("keeps the finalizer when checking an agent pool fails while the Cluster is deleting", func(t *testing.T) {
 		g := NewGomegaWithT(t)
-
-		cluster := &clusterv1.Cluster{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:              "cluster",
-				Namespace:         "ns",
-				DeletionTimestamp: &metav1.Time{Time: time.Date(1, 0, 0, 0, 0, 0, 0, time.UTC)},
-				Finalizers:        []string{clusterv1.ClusterFinalizer},
-			},
-			Spec: clusterv1.ClusterSpec{
-				ControlPlaneRef: clusterv1.ContractVersionedObjectReference{
-					APIGroup: infrav1.GroupVersion.Group,
-					Kind:     infrav1.AzureASOManagedControlPlaneKind,
-				},
-			},
-		}
-		asoManagedMachinePool := &infrav1.AzureASOManagedMachinePool{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      "ammp",
-				Namespace: cluster.Namespace,
-				OwnerReferences: []metav1.OwnerReference{
-					{
-						APIVersion: clusterv1.GroupVersion.Identifier(),
-						Kind:       "MachinePool",
-						Name:       "mp",
-					},
-				},
-				DeletionTimestamp: &metav1.Time{Time: time.Date(1, 0, 0, 0, 0, 0, 0, time.UTC)},
-				Finalizers:        []string{clusterv1.ClusterFinalizer},
-			},
-			Spec: infrav1.AzureASOManagedMachinePoolSpec{
-				AzureASOManagedMachinePoolTemplateResourceSpec: infrav1.AzureASOManagedMachinePoolTemplateResourceSpec{
-					Resources: []runtime.RawExtension{
-						{Raw: apJSON(g, &asocontainerservicev1.ManagedClustersAgentPool{ObjectMeta: metav1.ObjectMeta{Name: "ap"}})},
-					},
-				},
-			},
-		}
-		machinePool := &clusterv1.MachinePool{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      "mp",
-				Namespace: cluster.Namespace,
-				Labels:    map[string]string{clusterv1.ClusterNameLabel: "cluster"},
-			},
-		}
+		cluster, machinePool, ammp := deletingClusterFixture(g, "ap")
 		c := fakeClientBuilder().
-			WithObjects(asoManagedMachinePool, machinePool, cluster).
+			WithObjects(ammp, machinePool, cluster).
 			WithInterceptorFuncs(interceptor.Funcs{
 				Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
 					if key.Name == "ap" {
@@ -935,24 +799,33 @@ func TestAzureASOManagedMachinePoolReconcile(t *testing.T) {
 				},
 			}).
 			Build()
-		paused := false
-		r := &AzureASOManagedMachinePoolReconciler{
-			Client: c,
-			newResourceReconciler: func(_ *infrav1.AzureASOManagedMachinePool, _ []*unstructured.Unstructured) resourceReconciler {
-				return &fakeResourceReconciler{
-					pauseFunc: func(_ context.Context, _ client.Object) error {
-						paused = true
-						return nil
-					},
-				}
-			},
-		}
-		_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(asoManagedMachinePool)})
-		// Only NotFound means "already gone"; any other error must not drop the finalizer unpaused.
+		r := &AzureASOManagedMachinePoolReconciler{Client: c, newResourceReconciler: noDeleteReconciler}
+
+		_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(ammp)})
+		// A transient error must not drop the finalizer unpaused.
 		g.Expect(err).To(MatchError(ContainSubstring("get failed")))
-		g.Expect(paused).To(BeFalse())
-		g.Expect(c.Get(ctx, client.ObjectKeyFromObject(asoManagedMachinePool), asoManagedMachinePool)).To(Succeed())
-		g.Expect(asoManagedMachinePool.GetFinalizers()).To(ContainElement(clusterv1.ClusterFinalizer))
+		finalizerKept(g, c, ammp)
+	})
+
+	t.Run("keeps the finalizer when pausing an agent pool fails while the Cluster is deleting", func(t *testing.T) {
+		g := NewGomegaWithT(t)
+		cluster, machinePool, ammp := deletingClusterFixture(g, "ap")
+		c := fakeClientBuilder().
+			WithObjects(ammp, machinePool, cluster, liveAgentPool("ap")).
+			WithInterceptorFuncs(interceptor.Funcs{
+				Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
+					if obj.GetName() == "ap" {
+						return errors.New("pause failed")
+					}
+					return c.Patch(ctx, obj, patch, opts...)
+				},
+			}).
+			Build()
+		r := &AzureASOManagedMachinePoolReconciler{Client: c, newResourceReconciler: noDeleteReconciler}
+
+		_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(ammp)})
+		g.Expect(err).To(MatchError(ContainSubstring("pause failed")))
+		finalizerKept(g, c, ammp)
 	})
 }
 

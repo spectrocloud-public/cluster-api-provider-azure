@@ -22,8 +22,9 @@ import (
 	"slices"
 
 	asocontainerservicev1 "github.com/Azure/azure-service-operator/v2/api/containerservice/v1api20250801"
+	asoannotations "github.com/Azure/azure-service-operator/v2/pkg/common/annotations"
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -350,24 +351,31 @@ func (r *AzureASOManagedMachinePoolReconciler) reconcileDelete(ctx context.Conte
 		if err != nil {
 			return ctrl.Result{}, err
 		}
-		// Pause applies the full spec, which would re-create an agent pool ASO has already removed (an
-		// orphan, or Forbidden in a terminating namespace, which keeps this finalizer forever). Only pause
-		// what still exists.
-		var existing []*unstructured.Unstructured
+		// Pause with a merge-patch on the live object rather than ResourceReconciler.Pause: an SSA apply of
+		// the full spec would re-create an agent pool ASO already removed (an orphan, or Forbidden in a
+		// terminating namespace, which keeps this finalizer forever). A patch cannot create.
 		for _, res := range resources {
 			live := &unstructured.Unstructured{}
 			live.SetGroupVersionKind(res.GroupVersionKind())
 			err := r.Get(ctx, client.ObjectKey{Namespace: asoManagedMachinePool.Namespace, Name: res.GetName()}, live)
-			if apierrors.IsNotFound(err) {
+			if meta.IsNoMatchError(err) {
+				// The ASO CRD is gone (teardown), so nothing of this kind is left to pause.
+				log.Info("skipping pause, resource kind is not served", "resource", res.GetName(), "kind", res.GetKind())
 				continue
 			}
-			if err != nil {
-				return ctrl.Result{}, err
+			if err == nil {
+				before := live.DeepCopy()
+				anns := live.GetAnnotations()
+				if anns == nil {
+					anns = map[string]string{}
+				}
+				anns[asoannotations.ReconcilePolicy] = string(asoannotations.ReconcilePolicySkip)
+				live.SetAnnotations(anns)
+				err = r.Patch(ctx, live, client.MergeFrom(before))
 			}
-			existing = append(existing, res)
-		}
-		if err := r.newResourceReconciler(asoManagedMachinePool, existing).Pause(ctx); err != nil {
-			return ctrl.Result{}, fmt.Errorf("failed to pause resources before deletion: %w", err)
+			if client.IgnoreNotFound(err) != nil {
+				return ctrl.Result{}, fmt.Errorf("failed to pause resources before deletion: %w", err)
+			}
 		}
 	}
 

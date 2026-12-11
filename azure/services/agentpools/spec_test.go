@@ -19,8 +19,8 @@ package agentpools
 import (
 	"testing"
 
-	asocontainerservicev1 "github.com/Azure/azure-service-operator/v2/api/containerservice/v1api20250801"
 	asocontainerservicev1preview "github.com/Azure/azure-service-operator/v2/api/containerservice/v20251002preview"
+	asocontainerservicev1 "github.com/Azure/azure-service-operator/v2/api/containerservice/v20260501"
 	"github.com/Azure/azure-service-operator/v2/pkg/genruntime"
 	"github.com/google/go-cmp/cmp"
 	. "github.com/onsi/gomega"
@@ -92,10 +92,10 @@ func TestParameters(t *testing.T) {
 				NodeLabels:             map[string]string{"node": "labels"},
 				NodeTaints:             []string{"node taints"},
 				OrchestratorVersion:    ptr.To("1.26.6"),
-				OsDiskSizeGB:           ptr.To(asocontainerservicev1.ContainerServiceOSDisk(2)),
+				OsDiskSizeGB:           ptr.To(2),
 				OsDiskType:             ptr.To(asocontainerservicev1.OSDiskType("disk type")),
-				OsType:                 ptr.To(asocontainerservicev1.OSType("os type")),
-				ScaleSetPriority:       ptr.To(asocontainerservicev1.ScaleSetPriority("scaleset priority")),
+				OsType:                 ptr.To(asocontainerservicev1.ManagedClusterAgentPoolProfileProperties_OsType("os type")),
+				ScaleSetPriority:       ptr.To(asocontainerservicev1.ManagedClusterAgentPoolProfileProperties_ScaleSetPriority("scaleset priority")),
 				ScaleDownMode:          ptr.To(asocontainerservicev1.ScaleDownMode("scale down mode")),
 				Type:                   ptr.To(asocontainerservicev1.AgentPoolType_VirtualMachineScaleSets),
 				EnableNodePublicIP:     ptr.To(true),
@@ -235,7 +235,7 @@ func TestParameters(t *testing.T) {
 			Spec: asocontainerservicev1.ManagedClustersAgentPool_Spec{
 				AzureName: "set by the user",
 				PowerState: &asocontainerservicev1.PowerState{
-					Code: ptr.To(asocontainerservicev1.PowerState_Code("set by the user")),
+					Code: ptr.To(asocontainerservicev1.Code("set by the user")),
 				},
 				OrchestratorVersion: ptr.To("1.27.2"),
 			},
@@ -251,7 +251,7 @@ func TestParameters(t *testing.T) {
 		g.Expect(err).NotTo(HaveOccurred())
 		g.Expect(actualTyped.Spec.AzureName).To(Equal("managed by CAPZ"))
 		g.Expect(actualTyped.Spec.Count).To(Equal(ptr.To(1212)))
-		g.Expect(actualTyped.Spec.PowerState.Code).To(Equal(ptr.To(asocontainerservicev1.PowerState_Code("set by the user"))))
+		g.Expect(actualTyped.Spec.PowerState.Code).To(Equal(ptr.To(asocontainerservicev1.Code("set by the user"))))
 		g.Expect(actualTyped.Spec.OrchestratorVersion).NotTo(BeNil())
 		g.Expect(*actualTyped.Spec.OrchestratorVersion).To(Equal("1.27.2"))
 	})
@@ -290,4 +290,92 @@ func TestParameters(t *testing.T) {
 		g.Expect(actualTyped.Spec.OrchestratorVersion).NotTo(BeNil())
 		g.Expect(*actualTyped.Spec.OrchestratorVersion).To(Equal("1.27.2"))
 	})
+}
+
+// TestParametersWorkloadRuntime verifies that the agent pool workload runtime (for example Kata VM isolation)
+// set on the ASO resource survives the hub round trip, and that the stable (non-preview) path now uses the
+// ASO API version that accepts it.
+func TestParametersWorkloadRuntime(t *testing.T) {
+	tests := []struct {
+		name            string
+		preview         bool
+		existing        func() genruntime.MetaObject
+		expectedRuntime *string
+	}{
+		{
+			name:    "stable: Kata runtime on the existing pool is preserved",
+			preview: false,
+			existing: func() genruntime.MetaObject {
+				return &asocontainerservicev1.ManagedClustersAgentPool{
+					Spec: asocontainerservicev1.ManagedClustersAgentPool_Spec{
+						WorkloadRuntime: ptr.To(asocontainerservicev1.WorkloadRuntime_KataVmIsolation),
+					},
+				}
+			},
+			expectedRuntime: ptr.To(string(asocontainerservicev1.WorkloadRuntime_KataVmIsolation)),
+		},
+		{
+			name:    "stable: OCI container runtime on the existing pool is preserved",
+			preview: false,
+			existing: func() genruntime.MetaObject {
+				return &asocontainerservicev1.ManagedClustersAgentPool{
+					Spec: asocontainerservicev1.ManagedClustersAgentPool_Spec{
+						WorkloadRuntime: ptr.To(asocontainerservicev1.WorkloadRuntime_OCIContainer),
+					},
+				}
+			},
+			expectedRuntime: ptr.To(string(asocontainerservicev1.WorkloadRuntime_OCIContainer)),
+		},
+		{
+			name:    "stable: no existing pool leaves the runtime unset",
+			preview: false,
+			existing: func() genruntime.MetaObject {
+				return nil
+			},
+			expectedRuntime: nil,
+		},
+		{
+			name:    "preview: Kata runtime on the existing pool is preserved",
+			preview: true,
+			existing: func() genruntime.MetaObject {
+				return &asocontainerservicev1preview.ManagedClustersAgentPool{
+					Spec: asocontainerservicev1preview.ManagedClustersAgentPool_Spec{
+						WorkloadRuntime: ptr.To(asocontainerservicev1preview.WorkloadRuntime_KataVmIsolation),
+					},
+				}
+			},
+			expectedRuntime: ptr.To(string(asocontainerservicev1preview.WorkloadRuntime_KataVmIsolation)),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := NewGomegaWithT(t)
+
+			spec := &AgentPoolSpec{
+				AzureName: "pool",
+				Replicas:  1,
+				Preview:   tt.preview,
+			}
+
+			actual, err := spec.Parameters(t.Context(), tt.existing())
+			g.Expect(err).NotTo(HaveOccurred())
+
+			var actualRuntime *string
+			if tt.preview {
+				typed, ok := actual.(*asocontainerservicev1preview.ManagedClustersAgentPool)
+				g.Expect(ok).To(BeTrue())
+				if typed.Spec.WorkloadRuntime != nil {
+					actualRuntime = ptr.To(string(*typed.Spec.WorkloadRuntime))
+				}
+			} else {
+				typed, ok := actual.(*asocontainerservicev1.ManagedClustersAgentPool)
+				g.Expect(ok).To(BeTrue(), "stable path must use the v20260501 API version")
+				if typed.Spec.WorkloadRuntime != nil {
+					actualRuntime = ptr.To(string(*typed.Spec.WorkloadRuntime))
+				}
+			}
+			g.Expect(actualRuntime).To(Equal(tt.expectedRuntime))
+		})
+	}
 }

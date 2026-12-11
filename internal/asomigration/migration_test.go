@@ -816,3 +816,37 @@ func TestOperatorSpecDependencies(t *testing.T) {
 		})
 	}
 }
+
+// TestStoredVersionMigrationsList guards the list of stale stored versions. An
+// entry must exist for every storage version that a bundled ASO release dropped
+// from a CRD's spec.versions (otherwise the new ASO's CRD update is rejected on
+// clusters that still list it), and must never exist for a version that is
+// still served (the migration would needlessly delete a live CRD).
+func TestStoredVersionMigrationsList(t *testing.T) {
+	tests := []struct {
+		name     string
+		crd      string
+		stale    string
+		expected bool
+	}{
+		{name: "managedclusters v1api20231001storage (dropped in ASO v2.18)", crd: "managedclusters.containerservice.azure.com", stale: "v1api20231001storage", expected: true},
+		{name: "managedclustersagentpools v1api20231001storage (dropped in ASO v2.18)", crd: "managedclustersagentpools.containerservice.azure.com", stale: "v1api20231001storage", expected: true},
+		{name: "managedclusters v1api20240402previewstorage (dropped in ASO v2.22)", crd: "managedclusters.containerservice.azure.com", stale: "v1api20240402previewstorage", expected: true},
+		{name: "managedclustersagentpools v1api20240402previewstorage (dropped in ASO v2.22)", crd: "managedclustersagentpools.containerservice.azure.com", stale: "v1api20240402previewstorage", expected: true},
+		{name: "managedclusters v1api20250801storage is still served and must not be listed", crd: "managedclusters.containerservice.azure.com", stale: "v1api20250801storage", expected: false},
+		{name: "managedclusters v20260501storage is the new storage version and must not be listed", crd: "managedclusters.containerservice.azure.com", stale: "v20260501storage", expected: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := NewWithT(t)
+			found := false
+			for _, m := range storedVersionMigrations {
+				if m.crd == tt.crd && m.stale == tt.stale {
+					found = true
+				}
+			}
+			g.Expect(found).To(Equal(tt.expected))
+		})
+	}
+}

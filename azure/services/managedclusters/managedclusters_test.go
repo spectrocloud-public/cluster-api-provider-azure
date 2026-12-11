@@ -20,8 +20,8 @@ import (
 	"errors"
 	"testing"
 
-	asocontainerservicev1 "github.com/Azure/azure-service-operator/v2/api/containerservice/v1api20250801"
 	asocontainerservicev1preview "github.com/Azure/azure-service-operator/v2/api/containerservice/v20251002preview"
+	asocontainerservicev1 "github.com/Azure/azure-service-operator/v2/api/containerservice/v20260501"
 	. "github.com/onsi/gomega"
 	"go.uber.org/mock/gomock"
 	corev1 "k8s.io/api/core/v1"
@@ -57,7 +57,7 @@ func TestPostCreateOrUpdateResourceHook(t *testing.T) {
 			Spec: asocontainerservicev1.ManagedCluster_Spec{
 				KubernetesVersion: ptr.To("1.19.0"),
 				AutoUpgradeProfile: &asocontainerservicev1.ManagedClusterAutoUpgradeProfile{
-					UpgradeChannel: ptr.To(asocontainerservicev1.ManagedClusterAutoUpgradeProfile_UpgradeChannel_Stable),
+					UpgradeChannel: ptr.To(asocontainerservicev1.UpgradeChannel_Stable),
 				},
 			},
 			Status: asocontainerservicev1.ManagedCluster_STATUS{

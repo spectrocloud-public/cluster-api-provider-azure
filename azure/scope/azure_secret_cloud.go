@@ -94,15 +94,16 @@ func InitializeAzureConfigForCluster(ctx context.Context, kubeClient client.Clie
 	// The environment and CA are process-wide, so a ConfigMap palette did not write must not change them
 	// for every cluster this controller manages.
 	if err := verifyPaletteOwned(envConfigMap); err != nil {
-		log.Error(err, "Rejected Azure environment ConfigMap that palette does not own; keeping the built-in environment",
-			"namespace", namespace, "name", AzureEnvConfigMapName)
+		// logr has no warning level; the repo logs non-fatal warnings as an Info line prefixed "WARNING:".
+		log.Info("WARNING: Rejected Azure environment ConfigMap that palette does not own; keeping the current environment",
+			"namespace", namespace, "name", AzureEnvConfigMapName, "reason", err.Error())
 		return nil
 	}
 	if err := verifyPaletteOwned(certConfigMap); err != nil {
 		// Keep the current trust pool rather than resetting to the system pool: a reset would let a
 		// rejected ConfigMap in one namespace drop a CA another namespace's clusters depend on.
-		log.Error(err, "Rejected Azure certificate ConfigMap that palette does not own; keeping the current trust pool",
-			"namespace", namespace, "name", AzureCertConfigMapName)
+		log.Info("WARNING: Rejected Azure certificate ConfigMap that palette does not own; keeping the current trust pool",
+			"namespace", namespace, "name", AzureCertConfigMapName, "reason", err.Error())
 		return nil
 	}
 

@@ -80,11 +80,29 @@ func InitializeAzureConfigForCluster(ctx context.Context, kubeClient client.Clie
 		return errors.Wrap(err, "failed to read Azure environment ConfigMap from cluster namespace")
 	}
 
+	// Read and verify both ConfigMaps before touching process-wide state, so a rejected or missing
+	// certificate cannot leave the environment registered without its CA (PCP-8000).
+	certConfigMap := &corev1.ConfigMap{}
+	certKey := client.ObjectKey{Namespace: namespace, Name: AzureCertConfigMapName}
+	if err := kubeClient.Get(ctx, certKey, certConfigMap); err != nil {
+		if apierrors.IsNotFound(err) {
+			return errors.New("Azure environment ConfigMap found but certificate ConfigMap is missing - custom Azure environments require certificates")
+		}
+		return errors.Wrap(err, "failed to read Azure certificate ConfigMap from cluster namespace")
+	}
+
 	// The environment and CA are process-wide, so a ConfigMap palette did not write must not change them
-	// for every cluster this controller manages (PCP-8000).
+	// for every cluster this controller manages.
 	if err := verifyPaletteOwned(envConfigMap); err != nil {
-		log.Info("Ignoring Azure environment ConfigMap that is not palette-owned, using default configuration",
-			"namespace", namespace, "name", AzureEnvConfigMapName, "reason", err.Error())
+		log.Error(err, "Rejected Azure environment ConfigMap that palette does not own; keeping the built-in environment",
+			"namespace", namespace, "name", AzureEnvConfigMapName)
+		return nil
+	}
+	if err := verifyPaletteOwned(certConfigMap); err != nil {
+		// Keep the current trust pool rather than resetting to the system pool: a reset would let a
+		// rejected ConfigMap in one namespace drop a CA another namespace's clusters depend on.
+		log.Error(err, "Rejected Azure certificate ConfigMap that palette does not own; keeping the current trust pool",
+			"namespace", namespace, "name", AzureCertConfigMapName)
 		return nil
 	}
 
@@ -94,32 +112,15 @@ func InitializeAzureConfigForCluster(ctx context.Context, kubeClient client.Clie
 		return errors.New("Azure environment ConfigMap found but JSON data is missing")
 	}
 
-	log.Info("Processing Azure environment JSON from cluster ConfigMap")
-	if err := processAzureEnvironmentJSON(envJSON); err != nil {
-		return errors.Wrap(err, "failed to process Azure environment JSON")
-	}
-
-	// Try to read certificate ConfigMap from cluster namespace
-	certConfigMap := &corev1.ConfigMap{}
-	certKey := client.ObjectKey{Namespace: namespace, Name: AzureCertConfigMapName}
-
-	if err := kubeClient.Get(ctx, certKey, certConfigMap); err != nil {
-		if apierrors.IsNotFound(err) {
-			return errors.New("Azure environment ConfigMap found but certificate ConfigMap is missing - custom Azure environments require certificates")
-		}
-		return errors.Wrap(err, "failed to read Azure certificate ConfigMap from cluster namespace")
-	}
-
-	if err := verifyPaletteOwned(certConfigMap); err != nil {
-		log.Info("Ignoring Azure certificate ConfigMap that is not palette-owned, keeping the current trust pool",
-			"namespace", namespace, "name", AzureCertConfigMapName, "reason", err.Error())
-		return nil
-	}
-
 	// Certificate ConfigMap found, process certificate data
 	certPEM, hasCertPEM := certConfigMap.Data[AzureCertConfigKey]
 	if !hasCertPEM || certPEM == "" {
 		return errors.New("Azure certificate ConfigMap found but certificate data is missing")
+	}
+
+	log.Info("Processing Azure environment JSON from cluster ConfigMap")
+	if err := processAzureEnvironmentJSON(envJSON); err != nil {
+		return errors.Wrap(err, "failed to process Azure environment JSON")
 	}
 
 	certData := []byte(certPEM)

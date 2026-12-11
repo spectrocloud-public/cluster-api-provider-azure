@@ -38,8 +38,12 @@ import (
 	azurepkg "sigs.k8s.io/cluster-api-provider-azure/azure"
 )
 
-// goldenDataHash is gomi's pinned cross-component vector for configMapDataHash.
-const goldenDataHash = "f5eed016243fe8ad01e0f483fa7018ede25b4e10fa79aa0216816f1134822c6b"
+const (
+	// goldenDataHash is gomi's pinned cross-component vector for configMapDataHash.
+	goldenDataHash = "f5eed016243fe8ad01e0f483fa7018ede25b4e10fa79aa0216816f1134822c6b"
+	// emptyDataHash is the SHA-256 of the canonical empty payload "{}"; it fails if omitempty is dropped.
+	emptyDataHash = "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+)
 
 const (
 	testNamespace    = "cluster-abc"
@@ -104,14 +108,31 @@ func testConfigMaps(env, cert *corev1.ConfigMap) []runtime.Object {
 	return objs
 }
 
-func TestConfigMapDataHash_GoldenVector(t *testing.T) {
-	g := NewWithT(t)
-	got, err := configMapDataHash(
-		map[string]string{"b": "x<y&z", "a": "apiVersion: v1"},
-		map[string][]byte{"bin": []byte("hello")},
-	)
-	g.Expect(err).NotTo(HaveOccurred())
-	g.Expect(got).To(Equal(goldenDataHash))
+func TestConfigMapDataHash(t *testing.T) {
+	tests := []struct {
+		name       string
+		data       map[string]string
+		binaryData map[string][]byte
+		want       string
+	}{
+		{
+			name:       "golden vector with escaping and binary data",
+			data:       map[string]string{"b": "x<y&z", "a": "apiVersion: v1"},
+			binaryData: map[string][]byte{"bin": []byte("hello")},
+			want:       goldenDataHash,
+		},
+		{name: "nil maps", want: emptyDataHash},
+		{name: "empty maps", data: map[string]string{}, binaryData: map[string][]byte{}, want: emptyDataHash},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := NewWithT(t)
+			got, err := configMapDataHash(tt.data, tt.binaryData)
+			g.Expect(err).NotTo(HaveOccurred())
+			g.Expect(got).To(Equal(tt.want))
+		})
+	}
 }
 
 func TestInitializeAzureConfigForCluster_Trust(t *testing.T) {
@@ -209,31 +230,29 @@ func TestInitializeAzureConfigForCluster_Trust(t *testing.T) {
 			wantCertApplied: false,
 		},
 		{
-			name:            "certificate ConfigMap without palette marker is ignored",
+			name:            "certificate ConfigMap without palette marker is ignored, applying neither",
 			env:             validEnv(),
 			cert:            certWithoutMarker(),
-			wantEnvApplied:  true,
+			wantEnvApplied:  false,
 			wantCertApplied: false,
 		},
 		{
-			name:            "certificate ConfigMap owned by another component is ignored",
+			name:            "certificate ConfigMap owned by another component is ignored, applying neither",
 			env:             validEnv(),
 			cert:            certWrongOwner(),
-			wantEnvApplied:  true,
+			wantEnvApplied:  false,
 			wantCertApplied: false,
 		},
 		{
-			name:            "tampered certificate data is ignored",
+			name:            "tampered certificate data is ignored, applying neither",
 			env:             validEnv(),
 			cert:            tamperedCert(),
-			wantEnvApplied:  true,
+			wantEnvApplied:  false,
 			wantCertApplied: false,
 		},
 		{
 			name:              "palette-owned environment without certificate reports the missing ConfigMap",
 			env:               validEnv(),
-			wantEnvApplied:    true,
-			wantCertApplied:   false,
 			wantErrorContains: "certificate ConfigMap is missing",
 		},
 	}
@@ -271,6 +290,32 @@ func TestInitializeAzureConfigForCluster_Trust(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestInitializeAzureConfigForCluster_RejectedCertKeepsInstalledPool(t *testing.T) {
+	g := NewWithT(t)
+	resetAzureSecretCloudState(t)
+
+	presetCertPEM := testCertificatePEM(t)
+	g.Expect(initializeGlobalTransportWithCertData([]byte(presetCertPEM))).To(Succeed())
+	installed := GetGlobalCertPool()
+
+	env := paletteConfigMap(t, AzureEnvConfigMapName, AzureEnvConfigKey, testEnvironmentJSON(testEnvName))
+	cert := paletteConfigMap(t, AzureCertConfigMapName, AzureCertConfigKey, testCertificatePEM(t))
+	cert.Labels[managedByLabel] = "jet"
+
+	scheme := runtime.NewScheme()
+	g.Expect(corev1.AddToScheme(scheme)).To(Succeed())
+	kubeClient := fake.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(env, cert).Build()
+
+	g.Expect(InitializeAzureConfigForCluster(context.Background(), kubeClient, testNamespace, "")).To(Succeed())
+
+	// The pool another namespace installed must survive a rejected ConfigMap here, and nothing else is applied.
+	g.Expect(GetGlobalCertPool()).To(BeIdenticalTo(installed))
+	g.Expect(string(azurepkg.AzSecretCertData)).To(Equal(presetCertPEM))
+	envAfter, err := azureautorest.EnvironmentFromName(testEnvName)
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(envAfter.ResourceManagerEndpoint).To(BeEmpty(), "environment must not be applied")
 }
 
 func resetAzureSecretCloudState(t *testing.T) {

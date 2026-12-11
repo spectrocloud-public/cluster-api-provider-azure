@@ -2,8 +2,11 @@ package scope
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -30,6 +33,11 @@ const (
 	// ConfigMap keys
 	AzureEnvConfigKey  = "azure-capz-env.json"
 	AzureCertConfigKey = "azure-ca.crt"
+
+	// Palette's ownership marker, from gomi's configmap package (private, so it cannot be imported here).
+	managedByLabel     = "app.kubernetes.io/managed-by"
+	dataHashAnnotation = "spectrocloud.com/data-sha256"
+	paletteOwner       = "palette"
 )
 
 var (
@@ -72,6 +80,14 @@ func InitializeAzureConfigForCluster(ctx context.Context, kubeClient client.Clie
 		return errors.Wrap(err, "failed to read Azure environment ConfigMap from cluster namespace")
 	}
 
+	// The environment and CA are process-wide, so a ConfigMap palette did not write must not change them
+	// for every cluster this controller manages (PCP-8000).
+	if err := verifyPaletteOwned(envConfigMap); err != nil {
+		log.Info("Ignoring Azure environment ConfigMap that is not palette-owned, using default configuration",
+			"namespace", namespace, "name", AzureEnvConfigMapName, "reason", err.Error())
+		return nil
+	}
+
 	// ConfigMap found, process environment JSON
 	envJSON, hasEnvJSON := envConfigMap.Data[AzureEnvConfigKey]
 	if !hasEnvJSON || envJSON == "" {
@@ -94,6 +110,12 @@ func InitializeAzureConfigForCluster(ctx context.Context, kubeClient client.Clie
 		return errors.Wrap(err, "failed to read Azure certificate ConfigMap from cluster namespace")
 	}
 
+	if err := verifyPaletteOwned(certConfigMap); err != nil {
+		log.Info("Ignoring Azure certificate ConfigMap that is not palette-owned, keeping the current trust pool",
+			"namespace", namespace, "name", AzureCertConfigMapName, "reason", err.Error())
+		return nil
+	}
+
 	// Certificate ConfigMap found, process certificate data
 	certPEM, hasCertPEM := certConfigMap.Data[AzureCertConfigKey]
 	if !hasCertPEM || certPEM == "" {
@@ -110,6 +132,44 @@ func InitializeAzureConfigForCluster(ctx context.Context, kubeClient client.Clie
 
 	log.Info("Azure config initialization completed successfully for cluster", "namespace", namespace)
 	return nil
+}
+
+// verifyPaletteOwned returns an error unless cm carries palette's managed-by label and a data hash that
+// matches its contents. The hash is unkeyed: it rejects unmarked and edited objects, not a writer that
+// recomputes it.
+func verifyPaletteOwned(cm *corev1.ConfigMap) error {
+	if owner := cm.Labels[managedByLabel]; owner != paletteOwner {
+		return errors.Errorf("label %s=%q, expected %q", managedByLabel, owner, paletteOwner)
+	}
+	want, ok := cm.Annotations[dataHashAnnotation]
+	if !ok {
+		return errors.Errorf("annotation %s is missing", dataHashAnnotation)
+	}
+	got, err := configMapDataHash(cm.Data, cm.BinaryData)
+	if err != nil {
+		return errors.Wrap(err, "failed to compute ConfigMap data hash")
+	}
+	if got != want {
+		return errors.Errorf("annotation %s does not match the data", dataHashAnnotation)
+	}
+	return nil
+}
+
+// configMapDataHashPayload is the canonical form gomi's configmap.DataHash hashes; json.Marshal sorts map keys.
+type configMapDataHashPayload struct {
+	Data       map[string]string `json:"data,omitempty"`
+	BinaryData map[string][]byte `json:"binaryData,omitempty"`
+}
+
+// configMapDataHash must return the same lowercase-hex SHA-256 as gomi's configmap.DataHash, which palette
+// stamps; the golden vector in the test pins it.
+func configMapDataHash(data map[string]string, binaryData map[string][]byte) (string, error) {
+	b, err := json.Marshal(configMapDataHashPayload{Data: data, BinaryData: binaryData})
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:]), nil
 }
 
 // processAzureEnvironmentJSON processes the Azure environment JSON configuration

@@ -318,6 +318,33 @@ func TestInitializeAzureConfigForCluster_RejectedCertKeepsInstalledPool(t *testi
 	g.Expect(envAfter.ResourceManagerEndpoint).To(BeEmpty(), "environment must not be applied")
 }
 
+func TestInitializeAzureConfigForCluster_UnparseableCertLeavesStateUntouched(t *testing.T) {
+	g := NewWithT(t)
+	resetAzureSecretCloudState(t)
+
+	presetCertPEM := testCertificatePEM(t)
+	g.Expect(initializeGlobalTransportWithCertData([]byte(presetCertPEM))).To(Succeed())
+	installed := GetGlobalCertPool()
+
+	env := paletteConfigMap(t, AzureEnvConfigMapName, AzureEnvConfigKey, testEnvironmentJSON(testEnvName))
+	cert := paletteConfigMap(t, AzureCertConfigMapName, AzureCertConfigKey, "this-is-not-a-pem-certificate")
+
+	scheme := runtime.NewScheme()
+	g.Expect(corev1.AddToScheme(scheme)).To(Succeed())
+	kubeClient := fake.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(env, cert).Build()
+
+	err := InitializeAzureConfigForCluster(context.Background(), kubeClient, testNamespace, "")
+	g.Expect(err).To(HaveOccurred())
+	g.Expect(err.Error()).To(ContainSubstring("failed to append certificate to pool"))
+
+	// A certificate that cannot be parsed is refused before the environment is registered or the pool replaced.
+	g.Expect(GetGlobalCertPool()).To(BeIdenticalTo(installed))
+	g.Expect(string(azurepkg.AzSecretCertData)).To(Equal(presetCertPEM))
+	envAfter, envErr := azureautorest.EnvironmentFromName(testEnvName)
+	g.Expect(envErr).NotTo(HaveOccurred())
+	g.Expect(envAfter.ResourceManagerEndpoint).To(BeEmpty(), "environment must not be applied")
+}
+
 func resetAzureSecretCloudState(t *testing.T) {
 	t.Helper()
 	globalTransportMutex.Lock()

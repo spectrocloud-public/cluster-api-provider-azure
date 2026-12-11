@@ -155,7 +155,7 @@ func verifyPaletteOwned(cm *corev1.ConfigMap) error {
 	return nil
 }
 
-// configMapDataHashPayload is the canonical form gomi's configmap.DataHash hashes; json.Marshal sorts map keys.
+// configMapDataHashPayload is the canonical form that is hashed; json.Marshal sorts map keys.
 type configMapDataHashPayload struct {
 	Data       map[string]string `json:"data,omitempty"`
 	BinaryData map[string][]byte `json:"binaryData,omitempty"`

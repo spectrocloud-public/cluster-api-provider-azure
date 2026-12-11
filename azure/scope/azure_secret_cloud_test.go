@@ -75,31 +75,22 @@ func testCertificatePEM(t *testing.T) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 }
 
-func paletteConfigMap(name, key, value string) *corev1.ConfigMap {
-	cm := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      name,
-			Namespace: testNamespace,
-			Labels:    map[string]string{managedByLabel: paletteOwner},
-		},
-		Data: map[string]string{key: value},
-	}
-	if err := stampTestConfigMap(cm); err != nil {
-		panic(err)
-	}
-	return cm
-}
-
-func stampTestConfigMap(cm *corev1.ConfigMap) error {
-	h, err := configMapDataHash(cm.Data, cm.BinaryData)
+func paletteConfigMap(t *testing.T, name, key, value string) *corev1.ConfigMap {
+	t.Helper()
+	data := map[string]string{key: value}
+	h, err := configMapDataHash(data, nil)
 	if err != nil {
-		return err
+		t.Fatal(err)
 	}
-	if cm.Annotations == nil {
-		cm.Annotations = map[string]string{}
+	return &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        name,
+			Namespace:   testNamespace,
+			Labels:      map[string]string{managedByLabel: paletteOwner},
+			Annotations: map[string]string{dataHashAnnotation: h},
+		},
+		Data: data,
 	}
-	cm.Annotations[dataHashAnnotation] = h
-	return nil
 }
 
 func testConfigMaps(env, cert *corev1.ConfigMap) []runtime.Object {
@@ -125,12 +116,13 @@ func TestConfigMapDataHash_GoldenVector(t *testing.T) {
 
 func TestInitializeAzureConfigForCluster_Trust(t *testing.T) {
 	testCertPEM := testCertificatePEM(t)
+	plantedCertPEM := testCertificatePEM(t)
 	t.Cleanup(func() { resetAzureSecretCloudState(t) })
 	validEnv := func() *corev1.ConfigMap {
-		return paletteConfigMap(AzureEnvConfigMapName, AzureEnvConfigKey, testEnvironmentJSON(testEnvName))
+		return paletteConfigMap(t, AzureEnvConfigMapName, AzureEnvConfigKey, testEnvironmentJSON(testEnvName))
 	}
 	validCert := func() *corev1.ConfigMap {
-		return paletteConfigMap(AzureCertConfigMapName, AzureCertConfigKey, testCertPEM)
+		return paletteConfigMap(t, AzureCertConfigMapName, AzureCertConfigKey, testCertPEM)
 	}
 	missingLabel := func() *corev1.ConfigMap {
 		cm := validEnv()
@@ -154,7 +146,7 @@ func TestInitializeAzureConfigForCluster_Trust(t *testing.T) {
 	}
 	tamperedCert := func() *corev1.ConfigMap {
 		cm := validCert()
-		cm.Data[AzureCertConfigKey] = "-----BEGIN CERTIFICATE-----\nevil\n-----END CERTIFICATE-----\n"
+		cm.Data[AzureCertConfigKey] = plantedCertPEM
 		return cm
 	}
 	certWithoutMarker := func() *corev1.ConfigMap {
@@ -267,8 +259,9 @@ func TestInitializeAzureConfigForCluster_Trust(t *testing.T) {
 			g.Expect(envErr).NotTo(HaveOccurred())
 			envApplied := env.ResourceManagerEndpoint == testResourceManagerEndpoint(testEnvName)
 			g.Expect(envApplied).To(Equal(tt.wantEnvApplied), "environment applied")
-			_, plantedErr := azureautorest.EnvironmentFromName(untrustedEnvName)
-			g.Expect(plantedErr).To(HaveOccurred(), "planted environment must never be registered")
+			planted, plantedErr := azureautorest.EnvironmentFromName(untrustedEnvName)
+			g.Expect(plantedErr).NotTo(HaveOccurred())
+			g.Expect(planted.ResourceManagerEndpoint).To(BeEmpty(), "planted environment must never be registered")
 
 			g.Expect(GetGlobalCertPool() != nil).To(Equal(tt.wantCertApplied), "certificate pool")
 			if tt.wantCertApplied {
@@ -294,4 +287,5 @@ func resetAzureSecretCloudState(t *testing.T) {
 	azureEnvironmentMutex.Lock()
 	defer azureEnvironmentMutex.Unlock()
 	azureautorest.SetEnvironment(testEnvName, azureautorest.Environment{Name: testEnvName})
+	azureautorest.SetEnvironment(untrustedEnvName, azureautorest.Environment{Name: untrustedEnvName})
 }

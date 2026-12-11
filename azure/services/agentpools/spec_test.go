@@ -19,16 +19,43 @@ package agentpools
 import (
 	"testing"
 
-	asocontainerservicev1 "github.com/Azure/azure-service-operator/v2/api/containerservice/v1api20250801"
+	asocontainerservicev1 "github.com/Azure/azure-service-operator/v2/api/containerservice/v20260501"
 	asocontainerservicev1preview "github.com/Azure/azure-service-operator/v2/api/containerservice/v20251002preview"
 	"github.com/Azure/azure-service-operator/v2/pkg/genruntime"
 	"github.com/google/go-cmp/cmp"
 	. "github.com/onsi/gomega"
 	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/utils/ptr"
 
 	infrav1 "sigs.k8s.io/cluster-api-provider-azure/api/v1beta1"
+	"sigs.k8s.io/cluster-api-provider-azure/azure/services/aso"
 )
+
+// TestKataWorkloadRuntimePatch covers PCP-8097: a stable (non-preview) agent
+// pool is written at v20260501, the first stable ASO API whose
+// workloadRuntime enum has KataVmIsolation, so a Kata patch from
+// asoManagedClustersAgentPoolPatches decodes and survives.
+func TestKataWorkloadRuntimePatch(t *testing.T) {
+	g := NewGomegaWithT(t)
+
+	scheme := runtime.NewScheme()
+	g.Expect(asocontainerservicev1.AddToScheme(scheme)).To(Succeed())
+
+	spec := &AgentPoolSpec{
+		AzureName: "kata",
+		Mode:      "User",
+		Patches:   []string{`{"spec":{"osSKU":"AzureLinux","workloadRuntime":"KataVmIsolation"}}`},
+	}
+	g.Expect(spec.ResourceRef()).To(BeAssignableToTypeOf(&asocontainerservicev1.ManagedClustersAgentPool{}))
+
+	actual, err := aso.PatchedParameters(t.Context(), scheme, spec, nil)
+	g.Expect(err).NotTo(HaveOccurred())
+	pool, ok := actual.(*asocontainerservicev1.ManagedClustersAgentPool)
+	g.Expect(ok).To(BeTrue(), "expected a v20260501 agent pool, got %T", actual)
+	g.Expect(pool.Spec.WorkloadRuntime).To(Equal(ptr.To(asocontainerservicev1.WorkloadRuntime_KataVmIsolation)))
+	g.Expect(pool.Spec.OsSKU).To(Equal(ptr.To(asocontainerservicev1.OSSKU_AzureLinux)))
+}
 
 func TestParameters(t *testing.T) {
 	t.Run("no existing agent pool", func(t *testing.T) {
@@ -92,10 +119,10 @@ func TestParameters(t *testing.T) {
 				NodeLabels:             map[string]string{"node": "labels"},
 				NodeTaints:             []string{"node taints"},
 				OrchestratorVersion:    ptr.To("1.26.6"),
-				OsDiskSizeGB:           ptr.To(asocontainerservicev1.ContainerServiceOSDisk(2)),
+				OsDiskSizeGB:           ptr.To(2),
 				OsDiskType:             ptr.To(asocontainerservicev1.OSDiskType("disk type")),
-				OsType:                 ptr.To(asocontainerservicev1.OSType("os type")),
-				ScaleSetPriority:       ptr.To(asocontainerservicev1.ScaleSetPriority("scaleset priority")),
+				OsType:                 ptr.To(asocontainerservicev1.ManagedClusterAgentPoolProfileProperties_OsType("os type")),
+				ScaleSetPriority:       ptr.To(asocontainerservicev1.ManagedClusterAgentPoolProfileProperties_ScaleSetPriority("scaleset priority")),
 				ScaleDownMode:          ptr.To(asocontainerservicev1.ScaleDownMode("scale down mode")),
 				Type:                   ptr.To(asocontainerservicev1.AgentPoolType_VirtualMachineScaleSets),
 				EnableNodePublicIP:     ptr.To(true),
@@ -235,7 +262,7 @@ func TestParameters(t *testing.T) {
 			Spec: asocontainerservicev1.ManagedClustersAgentPool_Spec{
 				AzureName: "set by the user",
 				PowerState: &asocontainerservicev1.PowerState{
-					Code: ptr.To(asocontainerservicev1.PowerState_Code("set by the user")),
+					Code: ptr.To(asocontainerservicev1.Code("set by the user")),
 				},
 				OrchestratorVersion: ptr.To("1.27.2"),
 			},
@@ -251,7 +278,7 @@ func TestParameters(t *testing.T) {
 		g.Expect(err).NotTo(HaveOccurred())
 		g.Expect(actualTyped.Spec.AzureName).To(Equal("managed by CAPZ"))
 		g.Expect(actualTyped.Spec.Count).To(Equal(ptr.To(1212)))
-		g.Expect(actualTyped.Spec.PowerState.Code).To(Equal(ptr.To(asocontainerservicev1.PowerState_Code("set by the user"))))
+		g.Expect(actualTyped.Spec.PowerState.Code).To(Equal(ptr.To(asocontainerservicev1.Code("set by the user"))))
 		g.Expect(actualTyped.Spec.OrchestratorVersion).NotTo(BeNil())
 		g.Expect(*actualTyped.Spec.OrchestratorVersion).To(Equal("1.27.2"))
 	})

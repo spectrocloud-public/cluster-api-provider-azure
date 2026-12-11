@@ -24,8 +24,9 @@ import (
 	"sort"
 
 	asocontainerservicev1 "github.com/Azure/azure-service-operator/v2/api/containerservice/v1api20250801"
-	asocontainerservicev1hub "github.com/Azure/azure-service-operator/v2/api/containerservice/v1api20250801/storage"
 	asocontainerservicev1preview "github.com/Azure/azure-service-operator/v2/api/containerservice/v20251002preview"
+	asocontainerservicev1stable "github.com/Azure/azure-service-operator/v2/api/containerservice/v20260501"
+	asocontainerservicev1hub "github.com/Azure/azure-service-operator/v2/api/containerservice/v20260501/storage"
 	"github.com/Azure/azure-service-operator/v2/pkg/genruntime"
 	"github.com/pkg/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -354,12 +355,12 @@ const (
 )
 
 // buildAutoScalerProfile builds the AutoScalerProfile for the ManagedClusterProperties.
-func buildAutoScalerProfile(autoScalerProfile *AutoScalerProfile) *asocontainerservicev1hub.ManagedClusterProperties_AutoScalerProfile {
+func buildAutoScalerProfile(autoScalerProfile *AutoScalerProfile) *asocontainerservicev1hub.ManagedClusterPropertiesAutoScalerProfile {
 	if autoScalerProfile == nil {
 		return nil
 	}
 
-	mcAutoScalerProfile := &asocontainerservicev1hub.ManagedClusterProperties_AutoScalerProfile{
+	mcAutoScalerProfile := &asocontainerservicev1hub.ManagedClusterPropertiesAutoScalerProfile{
 		BalanceSimilarNodeGroups:      autoScalerProfile.BalanceSimilarNodeGroups,
 		MaxEmptyBulkDelete:            autoScalerProfile.MaxEmptyBulkDelete,
 		MaxGracefulTerminationSec:     autoScalerProfile.MaxGracefulTerminationSec,
@@ -404,7 +405,7 @@ func (s *ManagedClusterSpec) ResourceRef() genruntime.MetaObject {
 			},
 		}
 	}
-	return &asocontainerservicev1.ManagedCluster{
+	return &asocontainerservicev1stable.ManagedCluster{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: azure.GetNormalizedKubernetesName(s.Name),
 		},
@@ -879,7 +880,7 @@ func (s *ManagedClusterSpec) buildAgentPoolProfiles(ctx context.Context) ([]asoc
 	}
 
 	scheme := runtime.NewScheme()
-	if err := asocontainerservicev1.AddToScheme(scheme); err != nil {
+	if err := asocontainerservicev1stable.AddToScheme(scheme); err != nil {
 		return nil, errors.Wrap(err, "error constructing scheme")
 	}
 	if err := asocontainerservicev1preview.AddToScheme(scheme); err != nil {
@@ -914,7 +915,7 @@ func (s *ManagedClusterSpec) buildSingleAgentPoolProfile(ctx context.Context, sc
 			return asocontainerservicev1hub.ManagedClusterAgentPoolProfile{}, err
 		}
 	} else {
-		agentPoolTyped := agentPool.(*asocontainerservicev1.ManagedClustersAgentPool)
+		agentPoolTyped := agentPool.(*asocontainerservicev1stable.ManagedClustersAgentPool)
 		if err := agentPoolTyped.ConvertTo(hubAgentPool); err != nil {
 			return asocontainerservicev1hub.ManagedClusterAgentPoolProfile{}, err
 		}
@@ -934,7 +935,7 @@ func (s *ManagedClusterSpec) convertToTargetVersion(managedCluster *asocontainer
 		return prev, nil
 	}
 
-	stable := &asocontainerservicev1.ManagedCluster{}
+	stable := &asocontainerservicev1stable.ManagedCluster{}
 	if err := stable.ConvertFrom(managedCluster); err != nil {
 		return nil, err
 	}
@@ -950,15 +951,15 @@ func (s *ManagedClusterSpec) GetLoadBalancerProfile() (loadBalancerProfile *asoc
 		IdleTimeoutInMinutes:   s.LoadBalancerProfile.IdleTimeoutInMinutes,
 	}
 	if s.LoadBalancerProfile.ManagedOutboundIPs != nil {
-		loadBalancerProfile.ManagedOutboundIPs = &asocontainerservicev1hub.ManagedClusterLoadBalancerProfile_ManagedOutboundIPs{Count: s.LoadBalancerProfile.ManagedOutboundIPs}
+		loadBalancerProfile.ManagedOutboundIPs = &asocontainerservicev1hub.ManagedClusterLoadBalancerProfileManagedOutboundIPs{Count: s.LoadBalancerProfile.ManagedOutboundIPs}
 	}
 	if len(s.LoadBalancerProfile.OutboundIPPrefixes) > 0 {
-		loadBalancerProfile.OutboundIPPrefixes = &asocontainerservicev1hub.ManagedClusterLoadBalancerProfile_OutboundIPPrefixes{
+		loadBalancerProfile.OutboundIPPrefixes = &asocontainerservicev1hub.ManagedClusterLoadBalancerProfileOutboundIPPrefixes{
 			PublicIPPrefixes: convertToResourceReferences(s.LoadBalancerProfile.OutboundIPPrefixes),
 		}
 	}
 	if len(s.LoadBalancerProfile.OutboundIPs) > 0 {
-		loadBalancerProfile.OutboundIPs = &asocontainerservicev1hub.ManagedClusterLoadBalancerProfile_OutboundIPs{
+		loadBalancerProfile.OutboundIPs = &asocontainerservicev1hub.ManagedClusterLoadBalancerProfileOutboundIPs{
 			PublicIPs: convertToResourceReferences(s.LoadBalancerProfile.OutboundIPs),
 		}
 	}
@@ -1031,7 +1032,7 @@ func (s *ManagedClusterSpec) GetDesiredTags(resource genruntime.MetaObject) infr
 	if s.Preview {
 		return resource.(*asocontainerservicev1preview.ManagedCluster).Spec.Tags
 	}
-	return resource.(*asocontainerservicev1.ManagedCluster).Spec.Tags
+	return resource.(*asocontainerservicev1stable.ManagedCluster).Spec.Tags
 }
 
 // SetTags implements aso.TagsGetterSetter.
@@ -1040,7 +1041,7 @@ func (s *ManagedClusterSpec) SetTags(resource genruntime.MetaObject, tags infrav
 		resource.(*asocontainerservicev1preview.ManagedCluster).Spec.Tags = tags
 		return
 	}
-	resource.(*asocontainerservicev1.ManagedCluster).Spec.Tags = tags
+	resource.(*asocontainerservicev1stable.ManagedCluster).Spec.Tags = tags
 }
 
 var _ aso.Patcher = (*ManagedClusterSpec)(nil)

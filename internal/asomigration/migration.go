@@ -60,10 +60,15 @@ type storedVersionMigration struct {
 // ASO v2.18 removes containerservice/v1api20231001 from ManagedCluster and
 // AgentPool; clusters that ran an early CAPZ-bundled ASO (v2.5-v2.8, where
 // v1api20231001storage was the hub) may still list it in status.storedVersions.
+// ASO v2.22 removes containerservice/v1api20240402preview from ManagedCluster
+// and AgentPool; clusters that ran a CAPZ-bundled ASO whose hub was
+// v1api20240402previewstorage may still list it in status.storedVersions.
 var storedVersionMigrations = []storedVersionMigration{
 	{crd: "fleetsmembers.containerservice.azure.com", stale: "v1api20230315previewstorage"},
 	{crd: "managedclusters.containerservice.azure.com", stale: "v1api20231001storage"},
 	{crd: "managedclustersagentpools.containerservice.azure.com", stale: "v1api20231001storage"},
+	{crd: "managedclusters.containerservice.azure.com", stale: "v1api20240402previewstorage"},
+	{crd: "managedclustersagentpools.containerservice.azure.com", stale: "v1api20240402previewstorage"},
 }
 
 // asoFinalizer is the finalizer ASO stamps on every custom resource it

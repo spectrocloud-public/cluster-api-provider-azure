@@ -6,7 +6,7 @@
 # GENERATED from the fork's Go types and already carry these fields. This file is the
 # canonical, reviewable encoding of that delta, and the sync source for palette:
 # config/vendorcrd/azure/crd-patch.yaml MUST stay identical (palette's vendorcrd-sync
-# layers it onto the UPSTREAM CRDs at sync time — the fork ships no release manifest).
+# layers it onto the CRDs of the components file at sync time — see build-components.sh).
 # (spectro/vendorcrd/crd-patch.yaml is a historical artifact of the same content; it is
 # not maintained going forward.)
 #

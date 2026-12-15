@@ -2,7 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 namespace: capz-system
 resources:
-  - https://github.com/Azure/azure-service-operator/releases/download/v2.18.0/azureserviceoperator_v2.18.0.yaml
+  - https://github.com/Azure/azure-service-operator/releases/download/v2.22.0/azureserviceoperator_v2.22.0.yaml
   - settings.yaml
 patches:
   - path: patches/migrate_stored_versions.yaml
@@ -19,10 +19,10 @@ patches:
         name: azureserviceoperator-system
   - patch: |-
       - op: test
-        path: /spec/template/spec/containers/0/args/6
+        path: /spec/template/spec/containers/0/args/9
         value: --crd-pattern=
       - op: replace # CAPZ lets ASO install and manage its own CRDs; users can extend the set via ADDITIONAL_ASO_CRDS (';'-delimited). The ADDITIONAL_ASO_CRDS default duplicates a base pattern so that, when the variable is unset, the value still parses as a non-empty list of fully-matching patterns (ASO rejects empty/whitespace pattern entries).
-        path: /spec/template/spec/containers/0/args/6
+        path: /spec/template/spec/containers/0/args/9
         value: --crd-pattern=containerservice.azure.com/FleetsMember;containerservice.azure.com/MaintenanceConfiguration;containerservice.azure.com/ManagedCluster;containerservice.azure.com/ManagedClustersAgentPool;kubernetesconfiguration.azure.com/Extension;network.azure.com/BastionHost;network.azure.com/NatGateway;network.azure.com/PrivateEndpoint;network.azure.com/VirtualNetwork;network.azure.com/VirtualNetworksSubnet;resources.azure.com/ResourceGroup;${ADDITIONAL_ASO_CRDS:=resources.azure.com/ResourceGroup}
     target:
       group: apps
@@ -94,4 +94,15 @@ replacements:
           group: cert-manager.io
           kind: Certificate
           name: azureserviceoperator-serving-cert
+          version: v1
+      - fieldPaths: # ASO v2.22.0 adds a metrics serving certificate whose SANs also carry the (replaced) namespace.
+          - spec.dnsNames.0
+          - spec.dnsNames.1
+        options:
+          delimiter: .
+          index: 1
+        select:
+          group: cert-manager.io
+          kind: Certificate
+          name: azureserviceoperator-metrics-server-cert
           version: v1

@@ -33,3 +33,9 @@ d3fbc42c4985dff32eaec4a61548bd505f0c49e0	M	PICK	# reviewer: fork-owned builder p
 87caa2b76933b7e6ded389cab36bfbdb8f39451a	M	PICK	# reviewer: docs/LEARNINGS.md is fork-owned, not in T; rules.tsv docs/ SKIP-SUPERSEDED is wrong here
 27b3f99d288c1a89529fa20aa099867d8a741588	M	PICK	# reviewer: fork-owned autobackport workflow + .gitignore union
 01635c0858b8be68fc3bab3da4f213b148851758	M	PICK	# reviewer: .DS_Store hygiene following 0582aa4a carry
+# reviewer-applied r1 (encoding): same KEEP/PICK-RESOLVE as resolve-commits.txt. A known-commits entry is needed because the rules.tsv CVE/dep-bump rule otherwise overrides resolve-commits (engine: map wins over rules).
+76b616ffdfdb640d003a5b5a8f383d78ed4938ef	M*	PICK-RESOLVE	# reviewer: KEEP — S dep pins > T; final = max(S,T) per module + tidy
+0379186e753a21c1f9e64d64a89ac93de3d0c61c	M*	PICK-RESOLVE	# reviewer: KEEP — S dep pins > T
+4e66e9e99e2cbdcbe8986012a1dd5a14cd97bc6e	M*	PICK-RESOLVE	# reviewer: KEEP — otel (T already v1.47.0; take max)
+00aff302c79feca966727feb437945a80f6fc994	M*	PICK-RESOLVE	# reviewer: KEEP — S dep pins > T
+79af2057df4df97fc77ac245642fcb8dd5c40676	M*	PICK-RESOLVE	# reviewer: KEEP — S dep pins > T

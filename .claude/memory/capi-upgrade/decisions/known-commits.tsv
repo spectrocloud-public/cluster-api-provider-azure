@@ -27,9 +27,9 @@
 7f3b16815f1af3c059fa0c244a3107946e100afd	M	PICK	# reviewer: fork-owned spectro-release.yaml go pin chain; replays clean in order; T toolchain go1.26.12 >= all fork pins
 ccf111bef3f3b66a97bf26b0bf6adf36525c5deb	M	PICK	# reviewer: fork-owned spectro-release.yaml go pin chain
 65f81cb3f31bd690c0b9107fab35dc8a74eb2566	M	PICK	# reviewer: fork-owned spectro-release.yaml; conflict was cascade from held predecessors
-d3fbc42c4985dff32eaec4a61548bd505f0c49e0	M	PICK	# reviewer: fork-owned builder pin (GO-2026-5856); T toolchain go1.26.12 covers; final >=1.26.12 at CVE gate
-96a70b07a4b830ba18121df545a810e68e233de1	M	PICK	# reviewer: fork-owned builder pin chain
-99b3851b47dc23fbc1831e83ebd21771b3eb2645	M	PICK	# reviewer: fork-owned BUILDER_GOLANG_VERSION (build-vars refresh key)
+d3fbc42c4985dff32eaec4a61548bd505f0c49e0	M	PICK-RESOLVE	# reviewer r2: Makefile conflict is cascade from held 7969ed15 (introduces BUILDER_GOLANG_VERSION; absent in T); final >=1.26.12
+96a70b07a4b830ba18121df545a810e68e233de1	M	PICK-RESOLVE	# reviewer r2: cascade from 7969ed15 (Makefile BUILDER_GOLANG_VERSION)
+99b3851b47dc23fbc1831e83ebd21771b3eb2645	M	PICK-RESOLVE	# reviewer r2: cascade from 7969ed15 (Makefile BUILDER_GOLANG_VERSION)
 87caa2b76933b7e6ded389cab36bfbdb8f39451a	M	PICK	# reviewer: docs/LEARNINGS.md is fork-owned, not in T; rules.tsv docs/ SKIP-SUPERSEDED is wrong here
 27b3f99d288c1a89529fa20aa099867d8a741588	M	PICK	# reviewer: fork-owned autobackport workflow + .gitignore union
 01635c0858b8be68fc3bab3da4f213b148851758	M	PICK	# reviewer: .DS_Store hygiene following 0582aa4a carry
@@ -39,3 +39,6 @@ d3fbc42c4985dff32eaec4a61548bd505f0c49e0	M	PICK	# reviewer: fork-owned builder p
 4e66e9e99e2cbdcbe8986012a1dd5a14cd97bc6e	M*	PICK-RESOLVE	# reviewer: KEEP — otel (T already v1.47.0; take max)
 00aff302c79feca966727feb437945a80f6fc994	M*	PICK-RESOLVE	# reviewer: KEEP — S dep pins > T
 79af2057df4df97fc77ac245642fcb8dd5c40676	M*	PICK-RESOLVE	# reviewer: KEEP — S dep pins > T
+7969ed152eda69012c5180593ed6c69b92bd6191	M	PICK-RESOLVE	# reviewer r2: fork FIPS/hardened build chain, no upstream equivalent; Dockerfile conflict = upstream FROM golang bump only -> take fork side, builder >=1.26.12
+4b5d29edff28560225c0c2713a3f219a1269689e	M	PICK-RESOLVE	# reviewer r2: Dockerfile dedup; cascade from 7969ed15
+1f7b5930a251f512dfdf405da7bfeb551608d489	M	PICK-RESOLVE	# reviewer r2: NOT generated - hand-authored config/spectro/build-components.sh (palette components file for fork ASO v2.22); misclassed REGEN via GENERATED_PATHS=config/; apply after bf678da9

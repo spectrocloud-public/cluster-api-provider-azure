@@ -94,3 +94,16 @@ c5bed780	L	# reviewer r1: test-only
 03552cf4	M	# reviewer r1: go.mod chain — go directive 1.26.11 (S) > T 1.26.0
 0ecd0d48	M	# reviewer r1: go.mod chain — go-autorest fork-only, still required
 cefd1dc7	M	# reviewer r1: go.mod chain — go-autorest direct require
+1f7b5930	H	# reviewer r2: misclassed REGEN; hand-authored build-components.sh feeds palette vendorcrd-sync (fork ASO v2.22); drop = palette integration break; pairs with bf678da9
+7969ed15	M	# reviewer r2: FIPS/hardened image chain; drop = non-FIPS image + builder pins cannot apply
+4b5d29ed	L	# reviewer r2: Dockerfile dedup cascade
+d3fbc42c	L	# reviewer r2: builder pin; cascade from 7969ed15
+96a70b07	L	# reviewer r2: builder pin; cascade from 7969ed15
+99b3851b	L	# reviewer r2: builder pin; cascade from 7969ed15
+dc5e4b7d	L	# reviewer r2: cascade from 336f279d; upstream untouched types.go
+5297ada1	L	# reviewer r2: PCP-8197; no upstream drift F..T on touched files
+96d27b96	L	# reviewer r2: PCP-8197 test-only
+30a84758	L	# reviewer r2: PCP-8197 converter; fork-only file
+83cd76a6	L	# reviewer r2: PCP-8197 test-only
+6b1db979	L	# reviewer r2: PCP-8197 doc comment
+e2cc045f	L	# reviewer r2: PCP-8197 ASO MP controller merge-patch; fork-only, no drift (distinct from upstream #6475)

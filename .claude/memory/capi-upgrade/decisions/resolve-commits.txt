@@ -1,1 +1,17 @@
 # ── INPUT (Gate-1, you edit) — SHAs to force-pick as PICK-RESOLVE (3-way-merged at execute). One per line; '#' = comment. See ../README.md ──
+# ── reviewer-applied r1 (v1.26.3, PR #216): KEEP, High confidence; cascade/union conflicts ──
+1c3fa3e15c5e4d30e9636a92164e742a7dd312cf  # reviewer: PCP-8197 chain root (fork-only; upstream untouched F..T)
+5297ada15c0347440f329d698155092b417031d2  # reviewer: PCP-8197 — cascade conflict (docs/LEARNINGS.md from 87caa2b7)
+96d27b96f3c2f0a3d444a70b912ef802713e6ff3  # reviewer: PCP-8197 — cascade conflict
+30a847580677844d263390c9f882b61c9c84ad74  # reviewer: PCP-8197 — cascade conflict
+83cd76a68bec2a7729054a891e9f62efb95b898d  # reviewer: PCP-8197 — cascade conflict
+6b1db979108702cea2d6b5dd0cb14af2a4fd6686  # reviewer: PCP-8197 — cascade conflict
+e2cc045fc21a5c88ef9904c80fff0d260f4ad53f  # reviewer: PCP-8197 — cascade conflict
+0ecd0d488277a623f441170e2d3e849ce1f6b45d  # reviewer: KEEP go-autorest (fork-only, used by CustomCloudConfiguration)
+cefd1dc780d8cba169dab92b545d5ead9c92b9b8  # reviewer: KEEP go-autorest direct require
+76b616ffdfdb640d003a5b5a8f383d78ed4938ef  # reviewer: KEEP — S dep pins > T; final = max(S,T) per module + tidy
+0379186e753a21c1f9e64d64a89ac93de3d0c61c  # reviewer: KEEP — S dep pins > T
+4e66e9e99e2cbdcbe8986012a1dd5a14cd97bc6e  # reviewer: KEEP — otel (T already v1.47.0; take max)
+03552cf4b2d89962c5ad0e797e0eb917c2d759b7  # reviewer: KEEP — go directive 1.26.11 (S) > T 1.26.0; take max
+00aff302c79feca966727feb437945a80f6fc994  # reviewer: KEEP — S dep pins > T
+79af2057df4df97fc77ac245642fcb8dd5c40676  # reviewer: KEEP — S dep pins > T

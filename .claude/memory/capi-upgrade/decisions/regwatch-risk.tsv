@@ -58,17 +58,17 @@
 # 364fe27b	L	# Dockerfile dedup at S-tip state; build-only
 # ── end archived ──
 # ── reviewer-applied r1 (v1.26.3, PR #216). H rows need explicit human sign-off before execute. ──
-94ee1caa	H	# reviewer r1: ASO v2.22/CR v0.25.2/k8s v0.37.1 > T (v2.18/v0.23.3/v0.35.4); drop = downgrade + PCP-8197 build break; asosecret_controller collides w/ GHSA rewrite
-bf678da9	H	# reviewer r1: must-carry squash (controller-pod ping probes, pivot defaulting bypass, AMCP owner-tolerance, MP Location, config/spectro/crd-patch.yaml hand-authored) — do NOT split by config/
-3144572c	H	# reviewer r1: resolve from T identity.go + graft fork extras; S-tip reconstruct would REVERT GHSA certPath/allowedNamespaces fixes
-ac43fbd3	M	# reviewer r1: keep Static-only gate; call upstream validateAPIServerLBPrivateIPUnchanged (tolerates empty old)
+94ee1caa	M	# was H; signed off by @AmitSahastra (PR #216, 2026-12-23): ASO v2.22 kept with cluster-api v1.13.8; Gate 2 checks upstream asosecret_controller.go is intact
+bf678da9	M	# was H; signed off by @AmitSahastra (PR #216, 2026-12-23): kept whole; Gate 2 checks health checks, webhook fixes and config/spectro
+3144572c	M	# was H; signed off by @AmitSahastra (PR #216, 2026-12-23): built on upstream identity.go; Gate 2 checks no upstream check was lost
+ac43fbd3	M	# was H; signed off by @AmitSahastra (PR #216, 2026-12-23): private IP check is Static-only; Gate 2 checks a Dynamic 10.0.0.100 -> assigned IP update is accepted
 296da966	M	# reviewer r1: main.go union w/ upstream identity-*-allowed-dirs flags; keep metrics-bind-addr + TLS
 7e57ce09	M	# reviewer r1: AzureUSSecretCloud clients.go case; cascade conflict from 3144572c
 336f279d	M	# reviewer r1: SubnetAll not in T; validation/helpers changed upstream
 5c0d5068	M	# reviewer r1: T still hardcodes EnableAzureRBAC=Managed — must carry
 7a79d3dd	M	# reviewer r1: split-pod default; pairs with 296da966
 4cb0bde3	M	# reviewer r1: machinepool.go upstream +45; verify both
-1c3fa3e1	M	# reviewer r1: PCP-8197 root; shares ASO MP controller with 94ee1caa
+1c3fa3e1	M	# reviewer: Convert() always errors on spectro-master since 94ee1caa; Gate 2 checks converter.go and its test use containerservice v20260501 and the package tests pass
 ae1651ce	L	# reviewer r1: FqdnSubdomain fork-only; regen CRD
 0582aa4a	L	# reviewer r1: Patch F — CRDs REGEN/vendorcrd; carry spectro/ inputs
 2d521884	L	# reviewer r1: no upstream drift F..T
@@ -94,7 +94,7 @@ c5bed780	L	# reviewer r1: test-only
 03552cf4	M	# reviewer r1: go.mod chain — go directive 1.26.11 (S) > T 1.26.0
 0ecd0d48	M	# reviewer r1: go.mod chain — go-autorest fork-only, still required
 cefd1dc7	M	# reviewer r1: go.mod chain — go-autorest direct require
-1f7b5930	H	# reviewer r2: misclassed REGEN; hand-authored build-components.sh feeds palette vendorcrd-sync (fork ASO v2.22); drop = palette integration break; pairs with bf678da9
+1f7b5930	M	# was H; signed off by @AmitSahastra (PR #216, 2026-12-23): kept with bf678da9; Gate 2 checks the script runs with v1.26.3
 7969ed15	M	# reviewer r2: FIPS/hardened image chain; drop = non-FIPS image + builder pins cannot apply
 4b5d29ed	L	# reviewer r2: Dockerfile dedup cascade
 d3fbc42c	L	# reviewer r2: builder pin; cascade from 7969ed15

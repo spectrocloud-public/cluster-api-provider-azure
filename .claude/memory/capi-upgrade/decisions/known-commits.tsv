@@ -34,7 +34,7 @@ d3fbc42c4985dff32eaec4a61548bd505f0c49e0	M	PICK-RESOLVE	# reviewer r2: Makefile 
 27b3f99d288c1a89529fa20aa099867d8a741588	M	PICK	# reviewer: fork-owned autobackport workflow + .gitignore union
 01635c0858b8be68fc3bab3da4f213b148851758	M	PICK	# reviewer: .DS_Store hygiene following 0582aa4a carry
 # reviewer-applied r1 (encoding): same KEEP/PICK-RESOLVE as resolve-commits.txt. A known-commits entry is needed because the rules.tsv CVE/dep-bump rule otherwise overrides resolve-commits (engine: map wins over rules).
-76b616ffdfdb640d003a5b5a8f383d78ed4938ef	M*	PICK-RESOLVE	# reviewer: KEEP — S dep pins > T; final = max(S,T) per module + tidy
+76b616ffdfdb640d003a5b5a8f383d78ed4938ef	M*	PICK-RESOLVE	# reviewer: KEEP; final go.mod = newer of each module + tidy, EXCEPT cluster-api and cluster-api/test = v1.13.8
 0379186e753a21c1f9e64d64a89ac93de3d0c61c	M*	PICK-RESOLVE	# reviewer: KEEP — S dep pins > T
 4e66e9e99e2cbdcbe8986012a1dd5a14cd97bc6e	M*	PICK-RESOLVE	# reviewer: KEEP — otel (T already v1.47.0; take max)
 00aff302c79feca966727feb437945a80f6fc994	M*	PICK-RESOLVE	# reviewer: KEEP — S dep pins > T
@@ -42,3 +42,13 @@ d3fbc42c4985dff32eaec4a61548bd505f0c49e0	M	PICK-RESOLVE	# reviewer r2: Makefile 
 7969ed152eda69012c5180593ed6c69b92bd6191	M	PICK-RESOLVE	# reviewer r2: fork FIPS/hardened build chain, no upstream equivalent; Dockerfile conflict = upstream FROM golang bump only -> take fork side, builder >=1.26.12
 4b5d29edff28560225c0c2713a3f219a1269689e	M	PICK-RESOLVE	# reviewer r2: Dockerfile dedup; cascade from 7969ed15
 1f7b5930a251f512dfdf405da7bfeb551608d489	M	PICK-RESOLVE	# reviewer r2: NOT generated - hand-authored config/spectro/build-components.sh (palette components file for fork ASO v2.22); misclassed REGEN via GENERATED_PATHS=config/; apply after bf678da9
+# -- human-applied: PR #216, 'Accept all recommendations, signed off by' @AmitSahastra (PR #216, 2026-12-23) --
+94ee1caa5301b9b235de9ea4edf15aba2d981fb0	F4	PICK-RESOLVE	# human: KEEP ASO v2.22; cluster-api and cluster-api/test = v1.13.8 (v1.13.9 does not compile with client-go v0.37); other modules = newer of each; asosecret_controller.go = upstream file; azuremanagedmachinepool_controller_test.go = upstream file with only the ASO import changed to v20260501
+bf678da9a9369ac45cdf8ccb486a222e228ec8e1	F4	PICK-RESOLVE	# human: KEEP whole, do not split config/; needs 0582aa4a
+336f279dc1965cd3fde85cd9a71bd95d6e7a3514	F2	PICK-RESOLVE	# human: KEEP SubnetAll; regenerate CRDs
+5c0d5068048cf307fbe10c7e6f102cdcd0c0b33a	F2	PICK-RESOLVE	# human: KEEP enableAzureRBAC; regenerate CRDs; needs 0582aa4a
+0582aa4a52efc6cd70de0dd01034f407b72f4d64	M	PICK-RESOLVE	# human: KEEP spectro/ and config/default inputs; regenerate CRDs
+# -- human-applied: PR #216 decision 7(a), accepted by @AmitSahastra. Fix on spectro-v1.26.3-master at execute, one separate commit each: --
+#   1. azure/converters/managed/converter.go (and its test): use containerservice v20260501 instead of v1api20250801; today Convert() always errors
+#   2. GetSubnet: match the requested subnet role; today it returns the control plane subnet for any role
+#   3. exp/controllers/azuremachinepool_controller.go:324: fix the event call that fails go vet

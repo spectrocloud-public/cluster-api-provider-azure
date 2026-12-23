@@ -44,7 +44,10 @@ var _ admission.Validator[*infrav1.AzureClusterIdentity] = &AzureClusterIdentity
 
 // ValidateCreate implements webhook.CustomValidator so a webhook will be registered for the type.
 func (*AzureClusterIdentityWebhook) ValidateCreate(_ context.Context, c *infrav1.AzureClusterIdentity) (admission.Warnings, error) {
-	return validateAzureClusterIdentity(c)
+	if _, err := validateClientSecretNamespace(nil, c); err != nil {
+		return nil, apierrors.NewInvalid(infrav1.GroupVersion.WithKind(infrav1.AzureClusterIdentityKind).GroupKind(), c.Name, field.ErrorList{err})
+	}
+	return validateAzureClusterIdentity(nil, c)
 }
 
 // ValidateUpdate implements webhook.CustomValidator so a webhook will be registered for the type.
@@ -56,10 +59,15 @@ func (*AzureClusterIdentityWebhook) ValidateUpdate(_ context.Context, old, c *in
 		c.Spec.Type); err != nil {
 		allErrs = append(allErrs, err)
 	}
-	if len(allErrs) == 0 {
-		return validateAzureClusterIdentity(c)
+	warnings, err := validateClientSecretNamespace(old, c)
+	if err != nil {
+		allErrs = append(allErrs, err)
 	}
-	return nil, apierrors.NewInvalid(infrav1.GroupVersion.WithKind(infrav1.AzureClusterIdentityKind).GroupKind(), c.Name, allErrs)
+	if len(allErrs) == 0 {
+		moreWarnings, err := validateAzureClusterIdentity(old, c)
+		return append(warnings, moreWarnings...), err
+	}
+	return warnings, apierrors.NewInvalid(infrav1.GroupVersion.WithKind(infrav1.AzureClusterIdentityKind).GroupKind(), c.Name, allErrs)
 }
 
 // ValidateDelete implements webhook.CustomValidator so a webhook will be registered for the type.

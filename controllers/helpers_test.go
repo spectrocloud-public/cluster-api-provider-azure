@@ -181,6 +181,8 @@ func TestGetCloudProviderConfig(t *testing.T) {
 					ClientID:     "fooClient",
 					TenantID:     "fooTenant",
 					ClientSecret: corev1.SecretReference{Name: "fooSecret", Namespace: "default"},
+
+					AllowedNamespaces: &infrav1.AllowedNamespaces{},
 				},
 			}
 			fakeSecret := getASOSecret(tc.cluster, func(s *corev1.Secret) {
@@ -313,9 +315,11 @@ func TestReconcileAzureSecret(t *testing.T) {
 		Spec: infrav1.AzureClusterIdentitySpec{
 			Type:     infrav1.ServicePrincipal,
 			TenantID: "fake-tenantid",
+
+			AllowedNamespaces: &infrav1.AllowedNamespaces{},
 		},
 	}
-	fakeSecret := &corev1.Secret{Data: map[string][]byte{"clientSecret": []byte("fooSecret")}}
+	fakeSecret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "default"}, Data: map[string][]byte{"clientSecret": []byte("fooSecret")}}
 	initObjects := []runtime.Object{fakeIdentity, fakeSecret}
 
 	scheme := setupScheme(g)
@@ -532,7 +536,6 @@ const (
     "useInstanceMetadata": true,
     "enableVmssFlexNodes": true
 }`
-	//nolint:gosec // Ignore "G101: Potential hardcoded credentials" check.
 	spWorkerNodeCloudConfig = `{
     "cloud": "AzurePublicCloud",
     "tenantId": "fooTenant",

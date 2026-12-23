@@ -112,6 +112,8 @@ func TestNewClusterScope(t *testing.T) {
 			Type:     infrav1.ServicePrincipal,
 			ClientID: fakeClientID,
 			TenantID: fakeTenantID,
+
+			AllowedNamespaces: &infrav1.AllowedNamespaces{},
 		},
 	}
 	fakeSecret := &corev1.Secret{Data: map[string][]byte{"clientSecret": []byte("fooSecret")}}
@@ -1485,9 +1487,11 @@ func TestNatGatewaySpecs(t *testing.T) {
 					Type:     infrav1.ServicePrincipal,
 					ClientID: fakeClientID,
 					TenantID: fakeTenantID,
+
+					AllowedNamespaces: &infrav1.AllowedNamespaces{},
 				},
 			}
-			fakeSecret := &corev1.Secret{Data: map[string][]byte{"clientSecret": []byte("fooSecret")}}
+			fakeSecret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "default"}, Data: map[string][]byte{"clientSecret": []byte("fooSecret")}}
 
 			initObjects := []runtime.Object{&tt.vnet, fakeIdentity, fakeSecret}
 			fakeClient := fake.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(initObjects...).Build()
@@ -1884,9 +1888,11 @@ func TestSubnetSpecs(t *testing.T) {
 					Type:     infrav1.ServicePrincipal,
 					ClientID: fakeClientID,
 					TenantID: fakeTenantID,
+
+					AllowedNamespaces: &infrav1.AllowedNamespaces{},
 				},
 			}
-			fakeSecret := &corev1.Secret{Data: map[string][]byte{"clientSecret": []byte("fooSecret")}}
+			fakeSecret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "default"}, Data: map[string][]byte{"clientSecret": []byte("fooSecret")}}
 
 			initObjects := []runtime.Object{&tt.vnet, fakeIdentity, fakeSecret}
 			fakeClient := fake.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(initObjects...).Build()
@@ -2011,9 +2017,11 @@ func TestIsVnetManaged(t *testing.T) {
 					Type:     infrav1.ServicePrincipal,
 					ClientID: fakeClientID,
 					TenantID: fakeTenantID,
+
+					AllowedNamespaces: &infrav1.AllowedNamespaces{},
 				},
 			}
-			fakeSecret := &corev1.Secret{Data: map[string][]byte{"clientSecret": []byte("fooSecret")}}
+			fakeSecret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "default"}, Data: map[string][]byte{"clientSecret": []byte("fooSecret")}}
 
 			initObjects := []runtime.Object{&tt.vnet, fakeIdentity, fakeSecret}
 			fakeClient := fake.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(initObjects...).Build()

@@ -64,7 +64,7 @@ func TestAzureMachineReconcile(t *testing.T) {
 	defaultAzureMachine := getFakeAzureMachine()
 	defaultMachine := getFakeMachine(defaultAzureMachine)
 	defaultAzureClusterIdentity := getFakeAzureClusterIdentity()
-	defaultSecret := &corev1.Secret{Data: map[string][]byte{"clientSecret": []byte("fooSecret")}}
+	defaultSecret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "default"}, Data: map[string][]byte{"clientSecret": []byte("fooSecret")}}
 
 	cases := map[string]struct {
 		objects []runtime.Object
@@ -637,6 +637,8 @@ func getFakeAzureClusterIdentity(changes ...func(*infrav1.AzureClusterIdentity))
 			Type:     infrav1.ServicePrincipal,
 			ClientID: "fake-client-id",
 			TenantID: "fake-tenant-id",
+
+			AllowedNamespaces: &infrav1.AllowedNamespaces{},
 		},
 	}
 
@@ -778,7 +780,7 @@ func TestConditions(t *testing.T) {
 				},
 			}
 			azureClusterIdentity := getFakeAzureClusterIdentity()
-			defaultSecret := &corev1.Secret{Data: map[string][]byte{"clientSecret": []byte("fooSecret")}}
+			defaultSecret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "default"}, Data: map[string][]byte{"clientSecret": []byte("fooSecret")}}
 
 			initObjects := []runtime.Object{
 				cluster,

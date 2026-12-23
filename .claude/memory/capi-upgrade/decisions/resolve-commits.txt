@@ -1,0 +1,29 @@
+# ── INPUT (Gate-1, you edit) — SHAs to force-pick as PICK-RESOLVE (3-way-merged at execute). One per line; '#' = comment. See ../README.md ──
+# ── reviewer-applied r1 (v1.26.3, PR #216): KEEP, High confidence; cascade/union conflicts ──
+1c3fa3e15c5e4d30e9636a92164e742a7dd312cf  # reviewer: PCP-8197 chain root (fork-only; upstream untouched F..T)
+5297ada15c0347440f329d698155092b417031d2  # reviewer: PCP-8197 — cascade conflict (docs/LEARNINGS.md from 87caa2b7)
+96d27b96f3c2f0a3d444a70b912ef802713e6ff3  # reviewer: PCP-8197 — cascade conflict
+30a847580677844d263390c9f882b61c9c84ad74  # reviewer: PCP-8197 — cascade conflict
+83cd76a68bec2a7729054a891e9f62efb95b898d  # reviewer: PCP-8197 — cascade conflict
+6b1db979108702cea2d6b5dd0cb14af2a4fd6686  # reviewer: PCP-8197 — cascade conflict
+e2cc045fc21a5c88ef9904c80fff0d260f4ad53f  # reviewer: PCP-8197 — cascade conflict
+0ecd0d488277a623f441170e2d3e849ce1f6b45d  # reviewer: KEEP go-autorest (fork-only, used by CustomCloudConfiguration)
+cefd1dc780d8cba169dab92b545d5ead9c92b9b8  # reviewer: KEEP go-autorest direct require
+76b616ffdfdb640d003a5b5a8f383d78ed4938ef  # reviewer: KEEP; final go.mod = newer of each module + tidy, EXCEPT cluster-api and cluster-api/test = v1.13.8
+0379186e753a21c1f9e64d64a89ac93de3d0c61c  # reviewer: KEEP — S dep pins > T
+4e66e9e99e2cbdcbe8986012a1dd5a14cd97bc6e  # reviewer: KEEP — otel (T already v1.47.0; take max)
+03552cf4b2d89962c5ad0e797e0eb917c2d759b7  # reviewer: KEEP — go directive 1.26.11 (S) > T 1.26.0; take max
+00aff302c79feca966727feb437945a80f6fc994  # reviewer: KEEP — S dep pins > T
+79af2057df4df97fc77ac245642fcb8dd5c40676  # reviewer: KEEP — S dep pins > T
+7969ed152eda69012c5180593ed6c69b92bd6191  # reviewer r2: KEEP FIPS build chain; take fork Dockerfile, builder >=1.26.12
+4b5d29edff28560225c0c2713a3f219a1269689e  # reviewer r2: KEEP Dockerfile dedup (cascade)
+d3fbc42c4985dff32eaec4a61548bd505f0c49e0  # reviewer r2: builder pin cascade from 7969ed15
+96a70b07a4b830ba18121df545a810e68e233de1  # reviewer r2: builder pin cascade from 7969ed15
+99b3851b47dc23fbc1831e83ebd21771b3eb2645  # reviewer r2: builder pin cascade from 7969ed15
+1f7b5930a251f512dfdf405da7bfeb551608d489  # reviewer r2: KEEP build-components.sh (hand-authored); depends on bf678da9
+# -- human-applied: PR #216, 'Accept all recommendations, signed off by' @AmitSahastra (PR #216, 2026-12-23) --
+3144572cf22f1b509d9b9ef28c99b3d078c1e7f3  # human: KEEP; start from upstream identity.go, keep certPassword and all path/namespace checks, keep SetEnvironment lock
+7e57ce09951fab47afccef79c9aefe804d16b7d7  # human: KEEP; needs 3144572c; keep upstream credentialsSource in clients.go
+ac43fbd38044b13373b1220588a4e12656807daa  # human: KEEP; call upstream validateAPIServerLBPrivateIPUnchanged ONLY in the Static branch, never for Dynamic; set IPAllocationMethod Static in upstream's internal-LB private IP test
+296da966dac3dc0cf69ede05b48f0d82c0151379  # human: KEEP; keep upstream identity-*-allowed-dirs flags and Set* calls
+dc5e4b7da63de82e8f56d8c34485b4cc6be1c1c2  # human: KEEP; follows 336f279d

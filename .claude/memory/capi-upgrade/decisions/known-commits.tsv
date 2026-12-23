@@ -1,0 +1,54 @@
+# ── INPUT (Gate-1, you edit) — authoritative SHA->category map: <sha> <category> [decision]. '#' = comment. See ../README.md ──
+# ── archived: v1.26.0 cycle (SHAs pre-rebase, not in F..S) — reviewer-applied r1 (PR #216). Sign-offs below do NOT carry to v1.26.3. ──
+# ad0f208f is titled "PEM-2613: Fix Cipher Suit issue" — despite the security-fix title it is NOT
+# CVE noise: it adds a TLS cipher-suite / MinVersion hardening block (crypto/tls TLSOptions) to
+# main.go. Pin it F4 so a future --skip-noise cannot mistake it for a droppable M* bump.
+# ad0f208f	F4	SKIP	# reviewer-applied r3: folded into 248e1eb1 main.go unit — TLS block carried in the unit net-diff; go.mod/go.sum hunks are replay junk. NOT droppable noise.
+# ── reviewer-applied round-3: unit roots + re-targeted carries (see notes/parity/v1.26.0-parity.md) ──
+# 248e1eb1	F4	PICK-RESOLVE	# reviewer-applied: unit root — main.go split-pod net-diff incl. 5e819cea/f9cfc76b/ad0f208f; webhook-port default 0 is load-bearing
+# a8ff143f	F4	PICK-RESOLVE	# reviewer-applied: unit root — private-DNS chain net (PEM-483/484); re-target moved defaults; resolve from current armnetwork state
+# e8b25112	F4	PICK-RESOLVE	# reviewer-applied: unit root — ussec->eastus2 location mapping (guarded: AzureUSSecretCloud + .scombine.scloud only)
+# 601023f0	F4	PICK-RESOLVE	# reviewer-applied: unit root — private-cluster LB-IP dynamic read-back; REPLACE upstream validateAPIServerLB immutability with Static-conditioned check; re-inline read-back loop
+# ee19ef20	F4	PICK-RESOLVE	# reviewer-applied: unit root — AzureSecret #117 chain as ONE net-diff (reversal pairs + unreplayable merge 2071dd28 inside)
+# b3a9f3b5	F4	PICK-RESOLVE	# reviewer-applied: REGENERATE ForStandard bodies from v1.26.0 (fork copies are frozen v1.18!); keep AzureSecret guards + TLS fix only
+# f1f1ebc2	F4	PICK-RESOLVE	# reviewer-applied: SetEnvironment race lock for multiple controllers
+# e3c6f868	F4	PICK-RESOLVE	# reviewer-applied: re-target to internal/webhooks/azuremanagedcontrolplane_validation.go (api/v1beta1 file deleted at target — dead-path trap)
+# 45d9bb84	F4	PICK-RESOLVE	# reviewer-applied: re-target to internal/webhooks/azureimage_validation.go (dual-gallery relaxation; dead-path trap)
+# 24708cad	F4	PICK-RESOLVE	# reviewer-applied: enableAzureRBAC MUST-CARRY (PCP-6412) — v1.26.0 still hardcodes EnableAzureRBAC=AADProfile.Managed
+# 15ec55de	F4	PICK-RESOLVE	# reviewer-applied: carry FqdnSubdomain slice ONLY (fork-only field); DNSPrefix/privateDNSZone upstreamed; drop DockerBridgeCidr
+# 9972a7a1	F4	PICK-RESOLVE	# reviewer-applied: SP-auth warning suppression — re-apply in the 3 azurejson controllers
+# 1a8918cf	F4	PICK-RESOLVE	# reviewer-applied: FIPS Dockerfile/Makefile at S-tip state; bump TAG v1.18.0->v1.26.0
+# 364fe27b	F4	PICK-RESOLVE	# reviewer-applied: dockerfile dedup at S-tip state
+# fc3e22b4	F4	PICK-RESOLVE	# reviewer-applied: autobackport workflow; .gitignore union
+# 42eb65da	F4	PICK-RESOLVE	# reviewer-applied: carry spectro/ + config/default generator INPUTS; generated outputs via vendorcrd-sync + make generate (Patch F)
+# 5fb2ad0a	F4	PICK-RESOLVE	# reviewer-applied: SubnetAll role — palette profiles emit it; must survive
+# ── end archived ──
+# ── reviewer-applied r1 (v1.26.3, PR #216 VERDICT comment 7913651908) ──
+7f3b16815f1af3c059fa0c244a3107946e100afd	M	PICK	# reviewer: fork-owned spectro-release.yaml go pin chain; replays clean in order; T toolchain go1.26.12 >= all fork pins
+ccf111bef3f3b66a97bf26b0bf6adf36525c5deb	M	PICK	# reviewer: fork-owned spectro-release.yaml go pin chain
+65f81cb3f31bd690c0b9107fab35dc8a74eb2566	M	PICK	# reviewer: fork-owned spectro-release.yaml; conflict was cascade from held predecessors
+d3fbc42c4985dff32eaec4a61548bd505f0c49e0	M	PICK-RESOLVE	# reviewer r2: Makefile conflict is cascade from held 7969ed15 (introduces BUILDER_GOLANG_VERSION; absent in T); final >=1.26.12
+96a70b07a4b830ba18121df545a810e68e233de1	M	PICK-RESOLVE	# reviewer r2: cascade from 7969ed15 (Makefile BUILDER_GOLANG_VERSION)
+99b3851b47dc23fbc1831e83ebd21771b3eb2645	M	PICK-RESOLVE	# reviewer r2: cascade from 7969ed15 (Makefile BUILDER_GOLANG_VERSION)
+87caa2b76933b7e6ded389cab36bfbdb8f39451a	M	PICK	# reviewer: docs/LEARNINGS.md is fork-owned, not in T; rules.tsv docs/ SKIP-SUPERSEDED is wrong here
+27b3f99d288c1a89529fa20aa099867d8a741588	M	PICK	# reviewer: fork-owned autobackport workflow + .gitignore union
+01635c0858b8be68fc3bab3da4f213b148851758	M	PICK	# reviewer: .DS_Store hygiene following 0582aa4a carry
+# reviewer-applied r1 (encoding): same KEEP/PICK-RESOLVE as resolve-commits.txt. A known-commits entry is needed because the rules.tsv CVE/dep-bump rule otherwise overrides resolve-commits (engine: map wins over rules).
+76b616ffdfdb640d003a5b5a8f383d78ed4938ef	M*	PICK-RESOLVE	# reviewer: KEEP; final go.mod = newer of each module + tidy, EXCEPT cluster-api and cluster-api/test = v1.13.8
+0379186e753a21c1f9e64d64a89ac93de3d0c61c	M*	PICK-RESOLVE	# reviewer: KEEP — S dep pins > T
+4e66e9e99e2cbdcbe8986012a1dd5a14cd97bc6e	M*	PICK-RESOLVE	# reviewer: KEEP — otel (T already v1.47.0; take max)
+00aff302c79feca966727feb437945a80f6fc994	M*	PICK-RESOLVE	# reviewer: KEEP — S dep pins > T
+79af2057df4df97fc77ac245642fcb8dd5c40676	M*	PICK-RESOLVE	# reviewer: KEEP — S dep pins > T
+7969ed152eda69012c5180593ed6c69b92bd6191	M	PICK-RESOLVE	# reviewer r2: fork FIPS/hardened build chain, no upstream equivalent; Dockerfile conflict = upstream FROM golang bump only -> take fork side, builder >=1.26.12
+4b5d29edff28560225c0c2713a3f219a1269689e	M	PICK-RESOLVE	# reviewer r2: Dockerfile dedup; cascade from 7969ed15
+1f7b5930a251f512dfdf405da7bfeb551608d489	M	PICK-RESOLVE	# reviewer r2: NOT generated - hand-authored config/spectro/build-components.sh (palette components file for fork ASO v2.22); misclassed REGEN via GENERATED_PATHS=config/; apply after bf678da9
+# -- human-applied: PR #216, 'Accept all recommendations, signed off by' @AmitSahastra (PR #216, 2026-12-23) --
+94ee1caa5301b9b235de9ea4edf15aba2d981fb0	F4	PICK-RESOLVE	# human: KEEP ASO v2.22; cluster-api and cluster-api/test = v1.13.8 (v1.13.9 does not compile with client-go v0.37); other modules = newer of each; asosecret_controller.go = upstream file; azuremanagedmachinepool_controller_test.go = upstream file with only the ASO import changed to v20260501
+bf678da9a9369ac45cdf8ccb486a222e228ec8e1	F4	PICK-RESOLVE	# human: KEEP whole, do not split config/; needs 0582aa4a
+336f279dc1965cd3fde85cd9a71bd95d6e7a3514	F2	PICK-RESOLVE	# human: KEEP SubnetAll; regenerate CRDs
+5c0d5068048cf307fbe10c7e6f102cdcd0c0b33a	F2	PICK-RESOLVE	# human: KEEP enableAzureRBAC; regenerate CRDs; needs 0582aa4a
+0582aa4a52efc6cd70de0dd01034f407b72f4d64	M	PICK-RESOLVE	# human: KEEP spectro/ and config/default inputs; regenerate CRDs
+# -- human-applied: PR #216 decision 7(a), accepted by @AmitSahastra. Fix on spectro-v1.26.3-master at execute, one separate commit each: --
+#   1. azure/converters/managed/converter.go (and its test): use containerservice v20260501 instead of v1api20250801; today Convert() always errors
+#   2. GetSubnet (api/v1beta1/types.go): remove ONLY the "sn.Role == SubnetControlPlane" match; KEEP "sn.Role == role || sn.Role == SubnetAll" (336f279d needs it). Add unit tests: a cluster with a single role=all subnet gets no extra subnet from defaulting, and GetControlPlaneSubnet returns the shared subnet
+#   3. exp/controllers/azuremachinepool_controller.go:324: fix the event call that fails go vet

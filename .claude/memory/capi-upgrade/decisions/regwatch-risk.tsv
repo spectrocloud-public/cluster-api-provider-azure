@@ -1,0 +1,109 @@
+# ── INPUT (Gate-1, you edit) — Regression-Watch risk: <sha> <L|M|H> [note]. unset=REVIEW (blocks execute); High=sign-off. '#' = comment. See ../README.md ──
+# ── archived: v1.26.0 cycle (SHAs pre-rebase, not in F..S) — reviewer-applied r1 (PR #216). Sign-offs below do NOT carry to v1.26.3. ──
+# Risk basis: fork-commit diffstat vs upstream F..T divergence on the same files (git diff 1957fc65 v1.26.0 -- <path>).
+# H = upstream heavily reworked the same file AND fork logic is safety-critical / net-regression-prone → explicit human parity sign-off.
+# M = shared file with moderate divergence; verify at execute. L = generated (regenerated deterministically) or file barely changed upstream.
+# 248e1eb1	M	# main.go webhook/controller separation; upstream reworked main.go +96/-51; follow-ups 5e819cea/f9cfc76b are NEEDS-DECISION so separation lands half-applied — human must confirm wiring # human sign-off 2026-07-16: reapply logic from commit summary
+# a8ff143f	M	# PEM-484 privatednszone in azure/defaults.go where upstream removed -50 lines; re-adding fork private-DNS defaults may regress upstream rework (the "#24 would REGRESS" pattern) # human sign-off 2026-07-16: reapply logic from commit summary
+# adb3f75a	L	# reviewer-applied r3: folded into a8ff143f unit — sign-off happens on the root
+# 72906f59	L	# reviewer-applied r3: folded into a8ff143f unit — sign-off happens on the root
+# e176e7db	L	# reviewer-applied r3: folded into a8ff143f unit — sign-off happens on the root
+# 70464cd1	L	# reviewer-applied r3: now SKIP — upstreamed (kubernetes-sigs#3509 in fork-point+target)
+# f51b1c5e	L	# reviewer-applied r3: now SKIP — superseded v1.18-rebase repair megacommit
+# 16ca18d3	M	# isVnetManaged + caching, 1 line in azure/scope/cluster.go (upstream +132/-64) — verify hook still valid
+# 8b5ab295	M	# lowercase providerID RG in scalesets.go (upstream +117/-83) + util/azure — verify against reworked scalesets
+# 363e2980	M	# location mapping in azure/scope/machinepool.go (upstream +78/-104) + util/azure — verify
+# 0cb06ceb	M	# AMCP validation-disabled webhook (code) + spectro/generated (regen) — fork behavior; verify webhook still present
+# 15a9f3a5	M	# windows OSType: azure/types.go +60 (code) + generated CRD (regen)
+# 1c224e7f	M	# subnetName ammp: small spec.go removal + generated CRD (regen)
+# 5fb2ad0a	M	# same-subnet cp/workers: api/v1beta1 default+validation code (upstream reworked api) + generated
+# aece2202	M	# UserAssignedIdentities AMCP: types_class/scope/spec code + generated CRD
+# 55d361d7	M	# OutboundType AMCP: spec.go +4 + generated CRD
+# e2975f92	M	# UAI Fix: scope/managedcontrolplane + spec.go code
+# 15ec55de	M	# PCP-1595/1596: api types + scope + spec code + generated CRD
+# a06f259d	M	# UpgradeChannels: scope + spec + go.mod + generated CRD
+# 82068390	M	# disableLocal accounts: large new code (scope/client/token) touching managedclusters (reworked upstream)
+# aa405349	M	# removes exp/api AMCP files (-4000); net-removal — review as a unit with 70464cd1/f51b1c5e
+# 24708cad	M	# enableAzureRBAC aadProfile: api types +4 + scope 1/1 + generated CRD
+# 7b180e1d	L	# AKS cross-RG static placement: .go are 0/0; effectively generated CRD + spectro/generated (regen)
+# debee817	L	# osType issue: generated CRD + conversion 0/0 (regen)
+# 79c0d269	L	# manifest fixes: generated CRDs + mock (regen)
+# aaba2a2e	L	# manifest fixes II: config/* manifests only (regen)
+# 07619357	L	# manifest changes: generated aso/crds + core-global (regen)
+# 42eb65da	L	# Added Spectro Manifests: generated CRDs (regen) + additive spectro scaffolding/run.sh
+# 604a2909	L	# Spectro manifest generation script: generated manifests + spectro/global scripts (regen)
+# c42079f9	L	# async vm-deletion logic: async.go (upstream +5/-3) + errors.go (upstream unchanged) — low divergence
+# 4f838de6	L	# azuremachine_controller async fix (upstream +12/-10 minor)
+# 9c0457e2	L	# async.go 4/4 minor (upstream +5/-3)
+# 4693ac4e	L	# service-level fix: reconciler.go new + controller minor
+# ── reviewer-applied round-3: parity-capture additions ──
+# e3c6f868	M	# dead-path trap: applies cleanly to DELETED api/v1beta1 file — must re-target internal/webhooks (VNET-RG relaxation) # human sign-off 2026-07-16: reapply logic from commit summary
+# 45d9bb84	M	# dead-path trap: same — dual-gallery relaxation is repave-class if lost # human sign-off 2026-07-16: reapply logic from commit summary
+# 24708cad	M	# enableAzureRBAC fork-only must-carry — dropping flips AAD clusters K8s-RBAC->Azure-RBAC (PCP-6412/PWC) # human sign-off 2026-07-16: reapply logic from commit summary
+# ee19ef20	M	# AzureSecret #117 unit root — net-diff resolution of 15-commit chain w/ reversals + unreplayable merge # human sign-off 2026-07-16: reapply logic from commit summary
+# 601023f0	M	# private-cluster LB-IP unit — v1.26.0 validateAPIServerLB immutability would wedge dynamic private clusters # human sign-off 2026-07-16: reapply logic from commit summary
+# b3a9f3b5	M	# frozen v1.18 ForStandard bodies — verbatim carry reverts 8 releases of upstream LB/publicIP fixes # human sign-off 2026-07-16: reapply logic from commit summary
+# e8b25112	M	# location-mapping unit root — guarded, low blast radius, verify guard conditions survive
+# aece2202	M	# OPEN Gate-1 question: PCP-1467 UAI plumbing is dead on fork (scope populates, spec never consumes) — wire or drop
+# 604a2909	M	# OPEN human call: AMCP/AMMP webhook removal is a hand-edit to GENERATED manifests.yaml; make generate restores — re-implement as kustomize delete-patch if intended
+# ── reviewer-applied round-3b: risks for auto-generated rows on flipped commits ──
+# 1a8918cf	M	# FIPS Dockerfile at S-tip; mechanical re-target, verify TAG bump at execute
+# 9972a7a1	M	# warning suppression re-applied in 3 azurejson controllers; behavior-neutral if missed but noisy
+# 034b0daf	L	# AzureSecret stepping stone; final state owned by ee19ef20 unit (H covers the unit)
+# b3215651	L	# AzureSecret stepping stone; final state owned by ee19ef20 unit
+# fb81b479	L	# log-statement fix; stepping stone, superseded within unit
+# 34c9590a	L	# path-reading fix; stepping stone, superseded within unit
+# f1f1ebc2	M	# SetEnvironment race lock; concurrency change, verify against v1.26.0 controller startup
+# fc3e22b4	L	# CI workflow + .gitignore union; no runtime surface
+# 364fe27b	L	# Dockerfile dedup at S-tip state; build-only
+# ── end archived ──
+# ── reviewer-applied r1 (v1.26.3, PR #216). H rows need explicit human sign-off before execute. ──
+94ee1caa	M	# was H; signed off by @AmitSahastra (PR #216, 2026-12-23): ASO v2.22 kept with cluster-api v1.13.8; Gate 2 checks upstream asosecret_controller.go is intact
+bf678da9	M	# was H; signed off by @AmitSahastra (PR #216, 2026-12-23): kept whole; Gate 2 checks health checks, webhook fixes and config/spectro
+3144572c	M	# was H; signed off by @AmitSahastra (PR #216, 2026-12-23): built on upstream identity.go; Gate 2 checks no upstream check was lost
+ac43fbd3	M	# was H; signed off by @AmitSahastra (PR #216, 2026-12-23): private IP check is Static-only; Gate 2 checks a Dynamic 10.0.0.100 -> assigned IP update is accepted
+296da966	M	# reviewer r1: main.go union w/ upstream identity-*-allowed-dirs flags; keep metrics-bind-addr + TLS
+7e57ce09	M	# reviewer r1: AzureUSSecretCloud clients.go case; cascade conflict from 3144572c
+336f279d	M	# reviewer: SubnetAll not in T; validation/helpers changed upstream; Gate 2 checks GetSubnet still matches SubnetAll and that a role=all unit test exists
+5c0d5068	M	# reviewer r1: T still hardcodes EnableAzureRBAC=Managed — must carry
+7a79d3dd	M	# reviewer r1: split-pod default; pairs with 296da966
+4cb0bde3	M	# reviewer r1: machinepool.go upstream +45; verify both
+1c3fa3e1	M	# reviewer: Convert() always errors on spectro-master since 94ee1caa; Gate 2 checks converter.go and its test use containerservice v20260501 and the package tests pass
+ae1651ce	L	# reviewer r1: FqdnSubdomain fork-only; regen CRD
+0582aa4a	L	# reviewer r1: Patch F — CRDs REGEN/vendorcrd; carry spectro/ inputs
+2d521884	L	# reviewer r1: no upstream drift F..T
+76eac1b8	L	# reviewer r1: no upstream drift F..T
+4d5f5457	L	# reviewer r1: fork-only file
+c83acb7e	L	# reviewer r1: fork-only file
+00a3250e	L	# reviewer r1: fork-only file
+f63563b9	L	# reviewer r1: fork-only file
+cb1a02fb	L	# reviewer r1: no upstream drift F..T
+62aa2ace	L	# reviewer r1: test-only
+810850a3	L	# reviewer r1: test-only
+6f22cc41	L	# reviewer r1: controller hunk identical to upstream 89ac397b02 (#6475); only 3-line test delta is fork
+9329873c	L	# reviewer r1: 1-line Makefile fix
+71fc3b2f	L	# reviewer r1: test-only
+c5bed780	L	# reviewer r1: test-only
+01635c08	L	# reviewer r1: .DS_Store hygiene
+# go.mod chain — reviewer r1 Regression Watch table row "go.mod chain (8 shas) | M": final go.mod = max(S,T) per module + tidy
+76b616ff	M	# reviewer r1: go.mod chain — S pins > T for 26 modules; do NOT drop as superseded
+0379186e	M	# reviewer r1: go.mod chain — S pins > T
+00aff302	M	# reviewer r1: go.mod chain — S pins > T
+79af2057	M	# reviewer r1: go.mod chain — S pins > T
+4e66e9e9	M	# reviewer r1: go.mod chain — otel; take max(S,T)
+03552cf4	M	# reviewer r1: go.mod chain — go directive 1.26.11 (S) > T 1.26.0
+0ecd0d48	M	# reviewer r1: go.mod chain — go-autorest fork-only, still required
+cefd1dc7	M	# reviewer r1: go.mod chain — go-autorest direct require
+1f7b5930	M	# was H; signed off by @AmitSahastra (PR #216, 2026-12-23): kept with bf678da9; Gate 2 checks the script runs with v1.26.3
+7969ed15	M	# reviewer r2: FIPS/hardened image chain; drop = non-FIPS image + builder pins cannot apply
+4b5d29ed	L	# reviewer r2: Dockerfile dedup cascade
+d3fbc42c	L	# reviewer r2: builder pin; cascade from 7969ed15
+96a70b07	L	# reviewer r2: builder pin; cascade from 7969ed15
+99b3851b	L	# reviewer r2: builder pin; cascade from 7969ed15
+dc5e4b7d	L	# reviewer r2: cascade from 336f279d; upstream untouched types.go
+5297ada1	L	# reviewer r2: PCP-8197; no upstream drift F..T on touched files
+96d27b96	L	# reviewer r2: PCP-8197 test-only
+30a84758	L	# reviewer r2: PCP-8197 converter; fork-only file
+83cd76a6	L	# reviewer r2: PCP-8197 test-only
+6b1db979	L	# reviewer r2: PCP-8197 doc comment
+e2cc045f	L	# reviewer r2: PCP-8197 ASO MP controller merge-patch; fork-only, no drift (distinct from upstream #6475)

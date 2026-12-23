@@ -17,11 +17,15 @@ limitations under the License.
 package controllers
 
 import (
+	"context"
 	"os"
+	"path/filepath"
 	"testing"
 
 	. "github.com/onsi/gomega"
+	"github.com/pkg/errors"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -32,10 +36,15 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	infrav1 "sigs.k8s.io/cluster-api-provider-azure/api/v1beta1"
 	"sigs.k8s.io/cluster-api-provider-azure/azure"
+	"sigs.k8s.io/cluster-api-provider-azure/azure/scope"
 )
+
+// userAssignedIdentityCredentialsTestPath is a sample UserAssignedIdentityCredentials file.
+const userAssignedIdentityCredentialsTestPath = "../test/setup/credentials.json"
 
 func TestASOSecretReconcile(t *testing.T) {
 	os.Setenv("AZURE_CLIENT_ID", "fooClient")             //nolint:gosec,usetesting // we want to use os.Setenv here instead of t.Setenv
@@ -54,12 +63,139 @@ func TestASOSecretReconcile(t *testing.T) {
 	defaultASOSecret := getASOSecret(defaultAzureCluster)
 	defaultClusterIdentityType := infrav1.ServicePrincipal
 
+	// spec.certPath is only read inside an operator-allowed directory. Put a
+	// valid certificate there, and a manager-readable file with secret content
+	// outside of it.
+	testCert, err := os.ReadFile("../test/setup/certificate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowedCertDir := t.TempDir()
+	allowedCertPath := filepath.Join(allowedCertDir, "certificate")
+	if err := os.WriteFile(allowedCertPath, testCert, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const outsideFileContent = "manager-readable-secret-content"
+	outsideCertPath := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(outsideCertPath, []byte(outsideFileContent), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A relative symlink inside the allowed dir that resolves to the outside file.
+	escapeCertPath := filepath.Join(allowedCertDir, "escape.pem")
+	if err := os.Symlink(filepath.Join("..", filepath.Base(filepath.Dir(outsideCertPath)), filepath.Base(outsideCertPath)), escapeCertPath); err != nil {
+		t.Fatal(err)
+	}
+	// A symlink inside the allowed dir pointing outside to a file that no longer
+	// exists, though an earlier CAPZ version may have copied it.
+	danglingCertPath := filepath.Join(allowedCertDir, "dangling.pem")
+	if err := os.Symlink(filepath.Join("..", "gone", "token"), danglingCertPath); err != nil {
+		t.Fatal(err)
+	}
+	// testPFX is the PKCS#12 bundle the identities guide tells users to create:
+	//   openssl pkcs12 -export -in certificate -out certificate.pfx -passout pass:test-password \
+	//     -certpbe PBE-SHA1-3DES -keypbe PBE-SHA1-3DES -macalg sha1
+	testPFX, err := os.ReadFile("../test/setup/certificate.pfx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// spec.userAssignedIdentityCredentialsPath is only read inside an
+	// operator-allowed directory, so copy the sample credentials file into one.
+	credsDir := t.TempDir()
+	credsPath := filepath.Join(credsDir, "credentials.json")
+	credsContent, err := os.ReadFile(userAssignedIdentityCredentialsTestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(credsPath, credsContent, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	certSecretIdentity := getASOAzureClusterIdentity(func(identity *infrav1.AzureClusterIdentity) {
+		identity.Spec.Type = infrav1.ServicePrincipalCertificate
+		identity.Spec.ClientSecret = corev1.SecretReference{
+			Name:      "fooSecret",
+			Namespace: "default",
+		}
+	})
+	certSecret := func(data map[string][]byte) *corev1.Secret {
+		return getASOAzureClusterIdentitySecret(func(s *corev1.Secret) {
+			s.Data = data
+		})
+	}
+	certASOSecret := func(cert, password []byte) *corev1.Secret {
+		return getASOSecret(defaultAzureCluster, func(s *corev1.Secret) {
+			s.Data = map[string][]byte{
+				"AZURE_SUBSCRIPTION_ID":             []byte("123"),
+				"AZURE_TENANT_ID":                   []byte("fooTenant"),
+				"AZURE_CLIENT_ID":                   []byte("fooClient"),
+				"AZURE_CLIENT_CERTIFICATE":          cert,
+				"AZURE_CLIENT_CERTIFICATE_PASSWORD": password,
+			}
+		})
+	}
+	certPathIdentity := func(certPath string) *infrav1.AzureClusterIdentity {
+		return getASOAzureClusterIdentity(func(identity *infrav1.AzureClusterIdentity) {
+			identity.Spec.Type = infrav1.ServicePrincipalCertificate
+			identity.Spec.CertPath = certPath
+		})
+	}
+	identityRef := func(c *infrav1.AzureCluster) {
+		c.Spec.IdentityRef = &corev1.ObjectReference{
+			Name:      "my-azure-cluster-identity",
+			Namespace: "default",
+		}
+	}
+	// staleCertSecret is an ASO secret written before the certPath
+	// restriction, holding the contents of the file outside the allowed dir.
+	staleCertSecret := func(changes ...func(*corev1.Secret)) *corev1.Secret {
+		return getASOSecret(defaultAzureCluster, append([]func(*corev1.Secret){func(s *corev1.Secret) {
+			s.Data = map[string][]byte{
+				"AZURE_SUBSCRIPTION_ID":             []byte("123"),
+				"AZURE_TENANT_ID":                   []byte("fooTenant"),
+				"AZURE_CLIENT_ID":                   []byte("fooClient"),
+				"AZURE_CLIENT_CERTIFICATE":          []byte(outsideFileContent),
+				"AZURE_CLIENT_CERTIFICATE_PASSWORD": []byte(""),
+			}
+		}}, changes...)...)
+	}
+
+	// legacyCredentialsIdentity is a UserAssignedIdentityCredential identity
+	// that also sets certPath, as an older CAPZ version accepted. Its
+	// credentials path is not allowed, so creating the cluster scope fails
+	// before the ASO secret is built.
+	legacyCredentialsIdentity := func(certPath string) *infrav1.AzureClusterIdentity {
+		return getASOAzureClusterIdentity(func(identity *infrav1.AzureClusterIdentity) {
+			identity.Spec.Type = infrav1.UserAssignedIdentityCredential
+			identity.Spec.UserAssignedIdentityCredentialsPath = "/etc/capz/identity-credentials/credentials.json"
+			identity.Spec.CertPath = certPath
+		})
+	}
+
+	// unusedCertPathASOSecret is a valid ASO secret for an identity type that
+	// never reads certPath.
+	unusedCertPathASOSecret := func(authMode string) *corev1.Secret {
+		return getASOSecret(defaultAzureCluster, func(s *corev1.Secret) {
+			s.Data = map[string][]byte{
+				"AZURE_SUBSCRIPTION_ID": []byte("123"),
+				"AZURE_TENANT_ID":       []byte("fooTenant"),
+				"AZURE_CLIENT_ID":       []byte("fooClient"),
+				"AUTH_MODE":             []byte(authMode),
+			}
+		})
+	}
+
 	cases := map[string]struct {
 		clusterName string
 		objects     []runtime.Object
-		err         string
-		event       string
-		asoSecret   *corev1.Secret
+		env         map[string]string
+		certDirs    []string
+		// credentialsDirs is --identity-credentials-path-allowed-dirs.
+		credentialsDirs []string
+		err             string
+		event           string
+		noEvent         string
+		// staleContent allows outsideFileContent to remain in the ASO secret.
+		staleContent bool
+		asoSecret    *corev1.Secret
 	}{
 		"should not fail if the azure cluster is not found": {
 			clusterName: defaultAzureCluster.Name,
@@ -146,10 +282,11 @@ func TestASOSecretReconcile(t *testing.T) {
 				}),
 				getASOAzureClusterIdentity(func(identity *infrav1.AzureClusterIdentity) {
 					identity.Spec.Type = infrav1.ServicePrincipalCertificate
-					identity.Spec.CertPath = "../test/setup/certificate"
+					identity.Spec.CertPath = allowedCertPath
 				}),
 				defaultCluster,
 			},
+			certDirs: []string{allowedCertDir},
 			asoSecret: getASOSecret(defaultAzureManagedControlPlane, func(s *corev1.Secret) {
 				s.Data = map[string][]byte{
 					"AZURE_SUBSCRIPTION_ID":             []byte("fooSubscription"),
@@ -158,6 +295,292 @@ func TestASOSecretReconcile(t *testing.T) {
 					"AZURE_CLIENT_CERTIFICATE_PASSWORD": []byte(""),
 					"AZURE_CLIENT_CERTIFICATE":          []byte("-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQDjrdEr9P0TaUES\ndspE6cyo22NU8yhRrbYlV9VH2vWvnPsThXcxhnd+cUqdNEBswhwgFlUQcg/eSVxw\nrr+3nh+bFTZWPcY+1LQYxfpKGsrCXQfB82LDJIZDX4gHYrWf3Z272jXN1XeFAKti\nwDKgDXXuPH7r5lH7vC3RXeAffqLwQJhZf+NoHNtv9MH9IdUkQfmDFZtI/CQzCrb6\n+vOS6EmUD/Q2FNHBzgxCguGqgNyBcQbxJ9Qng+ZjIFuhGYXJlsyRUtexyzTR5/v0\nVNK8UsZgRBFhXqrBv/RoCCG+xVJYtmd0QsrvNzDqG6QnjUB21zVXqzKEkW2gRtjX\ncw4vYQehAgMBAAECggEAS6xtjg0nAokk0jS+ZOpKlkMZAFaza3ZvyHipkHDz4PMt\ntl7Rb5oQZGvWT2rbEOrxey7BBi7LHGhIu8ExQp/hRGPoBAETP7XlyCghWPkPtEtE\ndU/mXxLoN0NszHuf/2si7pmH8YqGZ6QB0tgr22ut60mbK+AJFsEEf4aSpBUspepJ\n2800sQHsqPE6L6kYkfZ2GRRY1V9vUrYEODKZpWzMhN3UA9nAKH9PB6xvP2OdyMNh\nhKgmUUMNIFtwr8pZlJn60cf0UrWrc5CvqQLuaGYlzDgUQGV4JEVjqm9F6lMfEPUw\neN70MVe1pcLeLq2rGCVWU3gakh/HvJqlR/sa546HgwKBgQDyf1vkyX4w5sboi6DJ\ncl5dMULtMMRpB1OaMFVOJjI9gZJ8mCdRjqXdYo5aS2KIqxie8tGG9+SohxDAWl4t\nlSUtDsE44fSmILqC5zIawNRQnnkv0X8LwmYu0Qd7YAjJMlLTWyDRsjD9XRq4nsR+\nmJVwrt85iSpS5UFyryEzPbFj0wKBgQDwWzraeN0Eccf1iIYmQsYy+yMEAlHNR5yi\ngPXuAhSybv2JReRhdUb39hLr/LvKw0ZeXiLWXmYUGpbyzPyXIm0s+PL3LWl65GTF\nl+cfV5wfAdDkk6rAdEPEE2pxN85ChyaPYPoYr0ohmV97VQcYc5FqY+j1tM6R1RDt\n/fWBSa8iOwKBgQCpa1dtWWTDj4gqUdrswu2wmEkU47xlUIwVLm164u64z/zi9X6K\n2WmCaWfhJ8fYigjyi9zdOfXT1EFc0gX4PLozZ5qRPjQpmLYV3KbB0DTFemJaiTgE\npDW1wa5DgQ3CW1lIduNP/fmCGfkgQTQw6jOF/XbRgMZEEg2OrVI5tYFopwKBgER9\niqjEth5VGejCjY+LiZTvcUvsKUk4tc6stueqmiE6dW7PhsOqup1f9oZej1i5Cm1L\nn9u8LJRf+1GWzgd3HOsqyXlb7GnDeV/A6HBK88b2KoNn/Mk4mDLgYX1/rHvSrU9A\nECRGlvY6ETZAxXPXQsGxVKnnatGtiFR5AKNlzs0PAoGAa5+X+DUqGh9aE5ID3wrv\njkjxQ2KLFJCNSq8f9GSuvpvgXstHh6wKoM6vMwIShjgXuURH8Ub4uhRsWnxMildF\n7EE+QaWU9jnCm2HQYArfXrAWw6DBudiSkBqgKc6HjDHun5fXlYUo8UesNMQOrg7b\nbydQZ5/4V/1oSWPETk7jSr0=\n-----END PRIVATE KEY-----\n-----BEGIN CERTIFICATE-----\nMIIDCTCCAfGgAwIBAgIUFSntEn+Tv6HM2xJReECJpJcC7iUwDQYJKoZIhvcNAQEL\nBQAwFDESMBAGA1UEAwwJbG9jYWxob3N0MB4XDTI0MDEwODE5NTQxNFoXDTM0MDEw\nNTE5NTQxNFowFDESMBAGA1UEAwwJbG9jYWxob3N0MIIBIjANBgkqhkiG9w0BAQEF\nAAOCAQ8AMIIBCgKCAQEA463RK/T9E2lBEnbKROnMqNtjVPMoUa22JVfVR9r1r5z7\nE4V3MYZ3fnFKnTRAbMIcIBZVEHIP3klccK6/t54fmxU2Vj3GPtS0GMX6ShrKwl0H\nwfNiwySGQ1+IB2K1n92du9o1zdV3hQCrYsAyoA117jx+6+ZR+7wt0V3gH36i8ECY\nWX/jaBzbb/TB/SHVJEH5gxWbSPwkMwq2+vrzkuhJlA/0NhTRwc4MQoLhqoDcgXEG\n8SfUJ4PmYyBboRmFyZbMkVLXscs00ef79FTSvFLGYEQRYV6qwb/0aAghvsVSWLZn\ndELK7zcw6hukJ41Adtc1V6syhJFtoEbY13MOL2EHoQIDAQABo1MwUTAdBgNVHQ4E\nFgQUfry/KDtamwMlRQsFPbBhzdv2U5cwHwYDVR0jBBgwFoAUfry/KDtamwMlRQsF\nPbBhzdv2U5cwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEAyYst\nVvewKRRpuYRWc4XG6WnYphUdyZLMoIlq0syZ1aj6YbqoK9NMHAYEnCvSov6zIZOa\ntrhuUcf9GFz5e0iJ2zIlDc312Iwsv41xiC/bs16kEn8Yf/SujEXasj7vmA3HrFWf\nwZTH/yFL5azo/f+lA1Q28YwqFpHmle0y0O53Uth4p0tmwlnu+CrO9fHp3kTlb7fD\n6mqfk9Nrt8tOC4aHYDoqtYUgZhx58xsHMOTetKeRlp8HMF9oROtriz4nYm6IhTwo\n5k1A13S3BjaxkZCyPXCgXssuXagNLasrr5Qq+Vgdb/nDhVehV8+Z4J0Ynzy9MZsE\nH1N1NfMtsA+PEqtPXA==\n-----END CERTIFICATE-----\n"),
 				}
+			}),
+		},
+		// The Secret layout from the identities guide must work for both CAPZ
+		// (scope creation parses the certificate with the real credential
+		// cache) and ASO (the copied keys).
+		"should reconcile the documented certificate Secret layout": {
+			clusterName: defaultAzureCluster.Name,
+			objects: []runtime.Object{
+				getASOAzureCluster(identityRef),
+				certSecretIdentity,
+				certSecret(map[string][]byte{
+					"certificate": testPFX,
+					"password":    []byte("test-password"),
+				}),
+				defaultCluster,
+			},
+			asoSecret: certASOSecret(testPFX, []byte("test-password")),
+		},
+		"should fail the documented certificate Secret layout with a wrong password": {
+			clusterName: defaultAzureCluster.Name,
+			objects: []runtime.Object{
+				getASOAzureCluster(identityRef),
+				certSecretIdentity,
+				certSecret(map[string][]byte{
+					"certificate": testPFX,
+					"password":    []byte("wrong-password"),
+				}),
+				defaultCluster,
+			},
+			err: "decryption password incorrect",
+		},
+		"should reconcile a PEM certificate Secret without a password": {
+			clusterName: defaultAzureCluster.Name,
+			objects: []runtime.Object{
+				getASOAzureCluster(identityRef),
+				certSecretIdentity,
+				certSecret(map[string][]byte{
+					"certificate": testCert,
+				}),
+				defaultCluster,
+			},
+			asoSecret: certASOSecret(testCert, []byte("")),
+		},
+		"should reconcile a certificate Secret using the older clientSecret key": {
+			clusterName: defaultAzureCluster.Name,
+			objects: []runtime.Object{
+				getASOAzureCluster(identityRef),
+				certSecretIdentity,
+				certSecret(map[string][]byte{
+					"clientSecret": testCert,
+				}),
+				defaultCluster,
+			},
+			asoSecret: certASOSecret(testCert, []byte("")),
+		},
+		"should reconcile normally for AzureCluster with a certPath inside an allowed dir": {
+			clusterName: defaultAzureCluster.Name,
+			objects: []runtime.Object{
+				getASOAzureCluster(identityRef),
+				certPathIdentity(allowedCertPath),
+				defaultCluster,
+			},
+			certDirs: []string{allowedCertDir},
+			asoSecret: getASOSecret(defaultAzureCluster, func(s *corev1.Secret) {
+				s.Data = map[string][]byte{
+					"AZURE_SUBSCRIPTION_ID":             []byte("123"),
+					"AZURE_TENANT_ID":                   []byte("fooTenant"),
+					"AZURE_CLIENT_ID":                   []byte("fooClient"),
+					"AZURE_CLIENT_CERTIFICATE":          testCert,
+					"AZURE_CLIENT_CERTIFICATE_PASSWORD": []byte(""),
+				}
+			}),
+		},
+		"should not copy a certPath file when certPath is disabled": {
+			clusterName: defaultAzureCluster.Name,
+			objects: []runtime.Object{
+				getASOAzureCluster(identityRef),
+				certPathIdentity(outsideCertPath),
+				defaultCluster,
+			},
+			err:   "reading certificates from the manager filesystem is disabled",
+			event: "CertPathNotAllowed",
+		},
+		"should not copy a certPath file outside the allowed dirs": {
+			clusterName: defaultAzureCluster.Name,
+			objects: []runtime.Object{
+				getASOAzureCluster(identityRef),
+				certPathIdentity(outsideCertPath),
+				defaultCluster,
+			},
+			certDirs: []string{allowedCertDir},
+			err:      "is not inside a directory allowed by --identity-cert-path-allowed-dirs",
+			event:    "CertPathNotAllowed",
+		},
+		"should not copy a certPath file that traverses out of the allowed dirs": {
+			clusterName: defaultAzureManagedControlPlane.Name,
+			objects: []runtime.Object{
+				getASOAzureManagedControlPlane(func(c *infrav1.AzureManagedControlPlane) {
+					c.Spec.IdentityRef = &corev1.ObjectReference{
+						Name:      "my-azure-cluster-identity",
+						Namespace: "default",
+					}
+				}),
+				certPathIdentity(allowedCertDir + "/../" + filepath.Base(filepath.Dir(outsideCertPath)) + "/token"),
+				defaultCluster,
+			},
+			certDirs: []string{allowedCertDir},
+			err:      `must not contain ".."`,
+		},
+		"should delete a CAPZ-owned ASO secret holding a disallowed certPath file": {
+			clusterName: defaultAzureCluster.Name,
+			objects: []runtime.Object{
+				getASOAzureCluster(identityRef),
+				certPathIdentity(outsideCertPath),
+				staleCertSecret(),
+				defaultCluster,
+			},
+			certDirs: []string{allowedCertDir},
+			err:      "is not inside a directory allowed by --identity-cert-path-allowed-dirs",
+		},
+		"should delete a CAPZ-owned ASO secret when certPath symlinks outside the allowed dir": {
+			clusterName: defaultAzureCluster.Name,
+			objects: []runtime.Object{
+				getASOAzureCluster(identityRef),
+				certPathIdentity(escapeCertPath),
+				staleCertSecret(),
+				defaultCluster,
+			},
+			certDirs: []string{allowedCertDir},
+			err:      "resolves to a file outside the directory allowed by --identity-cert-path-allowed-dirs",
+			event:    "CertPathNotAllowed",
+		},
+		"should delete a CAPZ-owned ASO secret when certPath is a dangling symlink outside the allowed dir": {
+			clusterName: defaultAzureCluster.Name,
+			objects: []runtime.Object{
+				getASOAzureCluster(identityRef),
+				certPathIdentity(danglingCertPath),
+				staleCertSecret(),
+				defaultCluster,
+			},
+			certDirs: []string{allowedCertDir},
+			err:      "resolves to a file outside the directory allowed by --identity-cert-path-allowed-dirs",
+			event:    "CertPathNotAllowed",
+		},
+		"should delete a CAPZ-owned ASO secret holding a disallowed certPath file when creating the scope fails first": {
+			clusterName: defaultAzureCluster.Name,
+			objects: []runtime.Object{
+				getASOAzureCluster(identityRef),
+				legacyCredentialsIdentity(outsideCertPath),
+				staleCertSecret(),
+				defaultCluster,
+			},
+			certDirs: []string{allowedCertDir},
+			err:      "spec.userAssignedIdentityCredentialsPath is not allowed",
+			event:    "CertPathNotAllowed",
+		},
+		"should delete a CAPZ-owned ASO secret for an AzureManagedControlPlane when creating the scope fails first": {
+			clusterName: defaultAzureManagedControlPlane.Name,
+			objects: []runtime.Object{
+				getASOAzureManagedControlPlane(func(c *infrav1.AzureManagedControlPlane) {
+					c.Spec.IdentityRef = &corev1.ObjectReference{
+						Name:      "my-azure-cluster-identity",
+						Namespace: "default",
+					}
+				}),
+				legacyCredentialsIdentity(escapeCertPath),
+				getASOSecret(defaultAzureManagedControlPlane, func(s *corev1.Secret) {
+					s.Data = map[string][]byte{"AZURE_CLIENT_CERTIFICATE": []byte(outsideFileContent)}
+				}),
+				defaultCluster,
+			},
+			certDirs: []string{allowedCertDir},
+			err:      "resolves to a file outside the directory allowed by --identity-cert-path-allowed-dirs",
+			event:    "CertPathNotAllowed",
+		},
+		"should defer deleting the ASO secret while paused when creating the scope fails first": {
+			clusterName: defaultAzureCluster.Name,
+			objects: []runtime.Object{
+				getASOAzureCluster(identityRef),
+				legacyCredentialsIdentity(outsideCertPath),
+				staleCertSecret(),
+				getASOCluster(func(c *clusterv1.Cluster) {
+					c.Spec.Paused = ptr.To(true)
+				}),
+			},
+			certDirs:     []string{allowedCertDir},
+			err:          "spec.userAssignedIdentityCredentialsPath is not allowed",
+			event:        "CertPathNotAllowed",
+			staleContent: true,
+			asoSecret:    staleCertSecret(),
+		},
+		"should keep the ASO secret when creating the scope fails and certPath is allowed": {
+			clusterName: defaultAzureCluster.Name,
+			objects: []runtime.Object{
+				getASOAzureCluster(identityRef),
+				legacyCredentialsIdentity(allowedCertPath),
+				certASOSecret(testCert, []byte("")),
+				defaultCluster,
+			},
+			certDirs:  []string{allowedCertDir},
+			err:       "spec.userAssignedIdentityCredentialsPath is not allowed",
+			noEvent:   "CertPathNotAllowed",
+			asoSecret: certASOSecret(testCert, []byte("")),
+		},
+		"should keep the ASO secret of a WorkloadIdentity identity with an unused certPath when creating the scope fails": {
+			clusterName: defaultAzureCluster.Name,
+			objects: []runtime.Object{
+				getASOAzureCluster(identityRef, func(c *infrav1.AzureCluster) {
+					c.Spec.SubscriptionID = ""
+				}),
+				getASOAzureClusterIdentity(func(identity *infrav1.AzureClusterIdentity) {
+					identity.Spec.Type = infrav1.WorkloadIdentity
+					identity.Spec.CertPath = outsideCertPath
+				}),
+				unusedCertPathASOSecret("workloadidentity"),
+				defaultCluster,
+			},
+			env:       map[string]string{"AZURE_SUBSCRIPTION_ID": ""},
+			certDirs:  []string{allowedCertDir},
+			err:       "subscriptionID is not set",
+			noEvent:   "CertPathNotAllowed",
+			asoSecret: unusedCertPathASOSecret("workloadidentity"),
+		},
+		"should keep the ASO secret of a UserAssignedMSI identity with an unused certPath when creating the scope fails": {
+			clusterName: defaultAzureCluster.Name,
+			objects: []runtime.Object{
+				getASOAzureCluster(identityRef, func(c *infrav1.AzureCluster) {
+					c.Spec.SubscriptionID = ""
+				}),
+				getASOAzureClusterIdentity(func(identity *infrav1.AzureClusterIdentity) {
+					identity.Spec.Type = infrav1.UserAssignedMSI
+					identity.Spec.CertPath = outsideCertPath
+				}),
+				unusedCertPathASOSecret("podidentity"),
+				defaultCluster,
+			},
+			env:       map[string]string{"AZURE_SUBSCRIPTION_ID": ""},
+			certDirs:  []string{allowedCertDir},
+			err:       "subscriptionID is not set",
+			noEvent:   "CertPathNotAllowed",
+			asoSecret: unusedCertPathASOSecret("podidentity"),
+		},
+		"should keep the ASO secret when an allowed certPath cannot be read": {
+			clusterName: defaultAzureCluster.Name,
+			objects: []runtime.Object{
+				getASOAzureCluster(identityRef),
+				certPathIdentity(filepath.Join(allowedCertDir, "missing.pem")),
+				certASOSecret(testCert, []byte("")),
+				defaultCluster,
+			},
+			certDirs:  []string{allowedCertDir},
+			err:       "failed to read certificate file",
+			noEvent:   "CertPathNotAllowed",
+			asoSecret: certASOSecret(testCert, []byte("")),
+		},
+		"should defer deleting the ASO secret while the cluster is paused": {
+			clusterName: defaultAzureCluster.Name,
+			objects: []runtime.Object{
+				getASOAzureCluster(identityRef),
+				certPathIdentity(outsideCertPath),
+				staleCertSecret(),
+				getASOCluster(func(c *clusterv1.Cluster) {
+					c.Spec.Paused = ptr.To(true)
+				}),
+			},
+			certDirs:     []string{allowedCertDir},
+			err:          "is not inside a directory allowed by --identity-cert-path-allowed-dirs",
+			event:        "CertPathNotAllowed",
+			staleContent: true,
+			asoSecret:    staleCertSecret(),
+		},
+		"should not delete a user-managed Secret when certPath is not allowed": {
+			clusterName: defaultAzureCluster.Name,
+			objects: []runtime.Object{
+				getASOAzureCluster(identityRef),
+				certPathIdentity(outsideCertPath),
+				getASOSecret(defaultAzureCluster, func(s *corev1.Secret) {
+					s.OwnerReferences = nil
+					s.Data = map[string][]byte{"AZURE_SUBSCRIPTION_ID": []byte("user")}
+				}),
+				defaultCluster,
+			},
+			err: "reading certificates from the manager filesystem is disabled",
+			asoSecret: getASOSecret(defaultAzureCluster, func(s *corev1.Secret) {
+				s.OwnerReferences = nil
+				s.Data = map[string][]byte{"AZURE_SUBSCRIPTION_ID": []byte("user")}
 			}),
 		},
 		"should reconcile normally for AzureCluster with an IdentityRef of type WorkloadIdentity": {
@@ -252,6 +675,162 @@ func TestASOSecretReconcile(t *testing.T) {
 				}
 			}),
 		},
+		"should not copy a client Secret from another namespace for AzureCluster": {
+			clusterName: defaultAzureCluster.Name,
+			objects: []runtime.Object{
+				getASOAzureCluster(func(c *infrav1.AzureCluster) {
+					c.Spec.IdentityRef = &corev1.ObjectReference{
+						Name:      "my-azure-cluster-identity",
+						Namespace: "default",
+					}
+				}),
+				getASOAzureClusterIdentity(func(identity *infrav1.AzureClusterIdentity) {
+					identity.Spec.Type = defaultClusterIdentityType
+					identity.Spec.ClientSecret = corev1.SecretReference{
+						Name:      "fooSecret",
+						Namespace: "capz-system",
+					}
+				}),
+				getASOAzureClusterIdentitySecret(func(s *corev1.Secret) {
+					s.Namespace = "capz-system"
+					s.Data = map[string][]byte{"clientSecret": []byte("protected")}
+				}),
+				defaultCluster,
+			},
+			err: "spec.clientSecret.namespace must be empty or match",
+		},
+		"should not copy a client Secret from another namespace for AzureManagedControlPlane": {
+			clusterName: defaultAzureManagedControlPlane.Name,
+			objects: []runtime.Object{
+				getASOAzureManagedControlPlane(func(c *infrav1.AzureManagedControlPlane) {
+					c.Spec.IdentityRef = &corev1.ObjectReference{
+						Name:      "my-azure-cluster-identity",
+						Namespace: "default",
+					}
+				}),
+				getASOAzureClusterIdentity(func(identity *infrav1.AzureClusterIdentity) {
+					identity.Spec.Type = infrav1.ServicePrincipalCertificate
+					identity.Spec.ClientSecret = corev1.SecretReference{
+						Name:      "fooSecret",
+						Namespace: "capz-system",
+					}
+				}),
+				getASOAzureClusterIdentitySecret(func(s *corev1.Secret) {
+					s.Namespace = "capz-system"
+					s.Data = map[string][]byte{
+						"clientSecret": []byte("protected"),
+						"certificate":  []byte("protected-cert"),
+						"password":     []byte("protected-password"),
+					}
+				}),
+				defaultCluster,
+			},
+			err: "spec.clientSecret.namespace must be empty or match",
+		},
+		"should reconcile normally for AzureCluster with a client Secret reference without a namespace": {
+			clusterName: defaultAzureCluster.Name,
+			objects: []runtime.Object{
+				getASOAzureCluster(func(c *infrav1.AzureCluster) {
+					c.Spec.IdentityRef = &corev1.ObjectReference{
+						Name:      "my-azure-cluster-identity",
+						Namespace: "default",
+					}
+				}),
+				getASOAzureClusterIdentity(func(identity *infrav1.AzureClusterIdentity) {
+					identity.Spec.Type = infrav1.ManualServicePrincipal
+					identity.Spec.ClientSecret = corev1.SecretReference{
+						Name: "fooSecret",
+					}
+				}),
+				getASOAzureClusterIdentitySecret(),
+				defaultCluster,
+			},
+			asoSecret: getASOSecret(defaultAzureCluster, func(s *corev1.Secret) {
+				s.Data = map[string][]byte{
+					"AZURE_SUBSCRIPTION_ID": []byte("123"),
+					"AZURE_TENANT_ID":       []byte("fooTenant"),
+					"AZURE_CLIENT_ID":       []byte("fooClient"),
+					"AZURE_CLIENT_SECRET":   []byte("fooSecret"),
+				}
+			}),
+		},
+		"should reconcile normally for AzureCluster with an IdentityRef of type UserAssignedIdentityCredential and no clientSecret": {
+			clusterName: defaultAzureCluster.Name,
+			objects: []runtime.Object{
+				getASOAzureCluster(func(c *infrav1.AzureCluster) {
+					c.Spec.IdentityRef = &corev1.ObjectReference{
+						Name:      "my-azure-cluster-identity",
+						Namespace: "default",
+					}
+				}),
+				getASOAzureClusterIdentity(func(identity *infrav1.AzureClusterIdentity) {
+					identity.Spec.Type = infrav1.UserAssignedIdentityCredential
+					identity.Spec.UserAssignedIdentityCredentialsPath = credsPath
+				}),
+				defaultCluster,
+			},
+			credentialsDirs: []string{credsDir},
+			asoSecret: getASOSecret(defaultAzureCluster, func(s *corev1.Secret) {
+				s.Data = map[string][]byte{
+					"AZURE_SUBSCRIPTION_ID": []byte("123"),
+					"AZURE_TENANT_ID":       []byte("fooTenant"),
+					"AZURE_CLIENT_ID":       []byte("fooClient"),
+				}
+			}),
+		},
+		"should reconcile normally for AzureManagedControlPlane with an IdentityRef of type UserAssignedIdentityCredential and no clientSecret": {
+			clusterName: defaultAzureManagedControlPlane.Name,
+			objects: []runtime.Object{
+				getASOAzureManagedControlPlane(func(c *infrav1.AzureManagedControlPlane) {
+					c.Spec.IdentityRef = &corev1.ObjectReference{
+						Name:      "my-azure-cluster-identity",
+						Namespace: "default",
+					}
+				}),
+				getASOAzureClusterIdentity(func(identity *infrav1.AzureClusterIdentity) {
+					identity.Spec.Type = infrav1.UserAssignedIdentityCredential
+					identity.Spec.UserAssignedIdentityCredentialsPath = credsPath
+				}),
+				defaultCluster,
+			},
+			credentialsDirs: []string{credsDir},
+			asoSecret: getASOSecret(defaultAzureManagedControlPlane, func(s *corev1.Secret) {
+				s.Data = map[string][]byte{
+					"AZURE_SUBSCRIPTION_ID": []byte("fooSubscription"),
+					"AZURE_TENANT_ID":       []byte("fooTenant"),
+					"AZURE_CLIENT_ID":       []byte("fooClient"),
+				}
+			}),
+		},
+		"should not read clientSecret for an IdentityRef of type UserAssignedIdentityCredential": {
+			clusterName: defaultAzureCluster.Name,
+			objects: []runtime.Object{
+				getASOAzureCluster(func(c *infrav1.AzureCluster) {
+					c.Spec.IdentityRef = &corev1.ObjectReference{
+						Name:      "my-azure-cluster-identity",
+						Namespace: "default",
+					}
+				}),
+				getASOAzureClusterIdentity(func(identity *infrav1.AzureClusterIdentity) {
+					identity.Spec.Type = infrav1.UserAssignedIdentityCredential
+					identity.Spec.UserAssignedIdentityCredentialsPath = credsPath
+					// The referenced Secret does not exist. Nothing from it is used for this type.
+					identity.Spec.ClientSecret = corev1.SecretReference{
+						Name:      "fooSecret",
+						Namespace: "default",
+					}
+				}),
+				defaultCluster,
+			},
+			credentialsDirs: []string{credsDir},
+			asoSecret: getASOSecret(defaultAzureCluster, func(s *corev1.Secret) {
+				s.Data = map[string][]byte{
+					"AZURE_SUBSCRIPTION_ID": []byte("123"),
+					"AZURE_TENANT_ID":       []byte("fooTenant"),
+					"AZURE_CLIENT_ID":       []byte("fooClient"),
+				}
+			}),
+		},
 		"should fail if IdentityRef secret doesn't exist": {
 			clusterName: defaultAzureManagedControlPlane.Name,
 			objects: []runtime.Object{
@@ -314,6 +893,13 @@ func TestASOSecretReconcile(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			g := NewWithT(t)
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+			g.Expect(azure.SetIdentityCertPathAllowedDirs(tc.certDirs)).To(Succeed())
+			t.Cleanup(func() { _ = azure.SetIdentityCertPathAllowedDirs(nil) })
+			g.Expect(azure.SetIdentityCredentialsPathAllowedDirs(tc.credentialsDirs)).To(Succeed())
+			t.Cleanup(func() { _ = azure.SetIdentityCredentialsPathAllowedDirs(nil) })
 			clientBuilder := fake.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(tc.objects...).Build()
 
 			reconciler := &ASOSecretReconciler{
@@ -350,6 +936,66 @@ func TestASOSecretReconcile(t *testing.T) {
 			if tc.event != "" {
 				g.Expect(reconciler.Recorder.(*record.FakeRecorder).Events).To(Receive(ContainSubstring(tc.event)))
 			}
+			if tc.noEvent != "" {
+				events := reconciler.Recorder.(*record.FakeRecorder).Events
+				for len(events) > 0 {
+					g.Expect(<-events).NotTo(ContainSubstring(tc.noEvent))
+				}
+			}
+			if tc.staleContent {
+				return
+			}
+
+			// A file outside the allowed dirs must never end up in any Secret.
+			secrets := &corev1.SecretList{}
+			g.Expect(clientBuilder.List(t.Context(), secrets)).To(Succeed())
+			for _, secret := range secrets.Items {
+				for key, value := range secret.Data {
+					g.Expect(string(value)).NotTo(ContainSubstring(outsideFileContent), "Secret %s/%s key %s", secret.Namespace, secret.Name, key)
+				}
+			}
+			if err != nil {
+				g.Expect(err.Error()).NotTo(ContainSubstring(outsideFileContent))
+			}
+		})
+	}
+}
+
+// TestCreateSecretFromClusterIdentityCertPathNotAllowed checks the ASO secret
+// read site on its own. Reconcile also fails earlier, while building the
+// cluster scope, so this guards the copy into the Secret if that changes.
+func TestCreateSecretFromClusterIdentityCertPathNotAllowed(t *testing.T) {
+	g := NewWithT(t)
+	scheme := runtime.NewScheme()
+	g.Expect(infrav1.AddToScheme(scheme)).To(Succeed())
+	g.Expect(clientgoscheme.AddToScheme(scheme)).To(Succeed())
+
+	const outsideFileContent = "manager-readable-secret-content"
+	outsideCertPath := filepath.Join(t.TempDir(), "token")
+	g.Expect(os.WriteFile(outsideCertPath, []byte(outsideFileContent), 0o600)).To(Succeed())
+	allowedCertDir := t.TempDir()
+
+	for name, certDirs := range map[string][]string{
+		"certPath disabled":        nil,
+		"certPath outside allowed": {allowedCertDir},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := NewWithT(t)
+			g.Expect(azure.SetIdentityCertPathAllowedDirs(certDirs)).To(Succeed())
+			t.Cleanup(func() { _ = azure.SetIdentityCertPathAllowedDirs(nil) })
+
+			identity := getASOAzureClusterIdentity(func(identity *infrav1.AzureClusterIdentity) {
+				identity.Spec.Type = infrav1.ServicePrincipalCertificate
+				identity.Spec.CertPath = outsideCertPath
+			})
+			reconciler := &ASOSecretReconciler{
+				Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(identity).Build(),
+			}
+			secret, err := reconciler.createSecretFromClusterIdentity(t.Context(),
+				&corev1.ObjectReference{Name: identity.Name, Namespace: identity.Namespace},
+				getASOCluster(), scope.AzureClients{})
+			g.Expect(errors.Is(err, azure.ErrCertPathNotAllowed)).To(BeTrue(), "got %v", err)
+			g.Expect(secret).To(BeNil())
 		})
 	}
 }
@@ -440,6 +1086,8 @@ func getASOAzureClusterIdentity(changes ...func(identity *infrav1.AzureClusterId
 		Spec: infrav1.AzureClusterIdentitySpec{
 			ClientID: "fooClient",
 			TenantID: "fooTenant",
+
+			AllowedNamespaces: &infrav1.AllowedNamespaces{},
 		},
 	}
 
@@ -496,4 +1144,190 @@ func getASOSecret(cluster client.Object, changes ...func(secret *corev1.Secret))
 	}
 
 	return input
+}
+
+// TestDeleteOwnedASOSecretPreconditions checks that the delete only removes the
+// Secret whose ownership was checked: here a user takes the Secret over between
+// the reconciler's GET and DELETE.
+func TestDeleteOwnedASOSecretPreconditions(t *testing.T) {
+	g := NewWithT(t)
+	scheme := runtime.NewScheme()
+	g.Expect(clientgoscheme.AddToScheme(scheme)).To(Succeed())
+	g.Expect(infrav1.AddToScheme(scheme)).To(Succeed())
+
+	azureCluster := getASOAzureCluster()
+	asoSecret := getASOSecret(azureCluster)
+	handedOver := false
+	kubeClient := fake.NewClientBuilder().
+		WithScheme(scheme).
+		WithObjects(asoSecret).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+				if err := c.Get(ctx, key, obj, opts...); err != nil {
+					return err
+				}
+				if _, ok := obj.(*corev1.Secret); ok && !handedOver {
+					handedOver = true
+					userSecret := obj.DeepCopyObject().(*corev1.Secret)
+					userSecret.OwnerReferences = nil
+					userSecret.Data = map[string][]byte{"user": []byte("data")}
+					return c.Update(ctx, userSecret)
+				}
+				return nil
+			},
+		}).
+		Build()
+
+	reconciler := &ASOSecretReconciler{Client: kubeClient}
+	err := reconciler.deleteOwnedASOSecret(t.Context(), getASOCluster(), asoSecretOwnerRef(azureCluster))
+	g.Expect(apierrors.IsConflict(errors.Cause(err))).To(BeTrue(), "got %v", err)
+
+	remaining := &corev1.Secret{}
+	g.Expect(kubeClient.Get(t.Context(), client.ObjectKeyFromObject(asoSecret), remaining)).To(Succeed())
+	g.Expect(remaining.Data).To(HaveKey("user"))
+}
+
+// TestCreateSecretFromClusterIdentityClientSecretNamespace calls the ASO secret
+// builder directly, without the cluster scope's own check. It verifies that a
+// client Secret outside the identity namespace is never read or copied, and
+// that a Secret in the identity namespace still is.
+func TestCreateSecretFromClusterIdentityClientSecretNamespace(t *testing.T) {
+	const (
+		protectedNamespace = "capz-system"
+		secretName         = "identity-secret"
+	)
+	scheme := runtime.NewScheme()
+	_ = clusterv1.AddToScheme(scheme)
+	_ = infrav1.AddToScheme(scheme)
+	_ = clientgoscheme.AddToScheme(scheme)
+
+	// The ASO secret builder only copies a certificate that parses with its private key.
+	certPEM, err := os.ReadFile("../test/setup/certificate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secretData := map[string][]byte{
+		"clientSecret": []byte("secret-value"),
+		"certificate":  certPEM,
+	}
+	identityTypes := []struct {
+		identityType infrav1.IdentityType
+		wantData     map[string][]byte
+	}{
+		{
+			identityType: infrav1.ServicePrincipal,
+			wantData:     map[string][]byte{"AZURE_CLIENT_SECRET": []byte("secret-value")},
+		},
+		{
+			identityType: infrav1.ManualServicePrincipal,
+			wantData:     map[string][]byte{"AZURE_CLIENT_SECRET": []byte("secret-value")},
+		},
+		{
+			identityType: infrav1.ServicePrincipalCertificate,
+			wantData: map[string][]byte{
+				"AZURE_CLIENT_CERTIFICATE":          certPEM,
+				"AZURE_CLIENT_CERTIFICATE_PASSWORD": {},
+			},
+		},
+	}
+	refs := []struct {
+		name            string
+		secretNamespace string
+		wantErr         bool
+	}{
+		{name: "same namespace", secretNamespace: "default"},
+		{name: "empty namespace defaults to identity namespace", secretNamespace: ""},
+		{name: "protected namespace", secretNamespace: protectedNamespace, wantErr: true},
+	}
+
+	for _, tt := range identityTypes {
+		for _, ref := range refs {
+			t.Run(string(tt.identityType)+"/"+ref.name, func(t *testing.T) {
+				g := NewWithT(t)
+				identity := getASOAzureClusterIdentity(func(identity *infrav1.AzureClusterIdentity) {
+					identity.Spec.Type = tt.identityType
+					identity.Spec.ClientSecret = corev1.SecretReference{Name: secretName, Namespace: ref.secretNamespace}
+				})
+				ownSecret := &corev1.Secret{
+					ObjectMeta: metav1.ObjectMeta{Name: secretName, Namespace: "default"},
+					Data:       secretData,
+				}
+				protectedSecret := &corev1.Secret{
+					ObjectMeta: metav1.ObjectMeta{Name: secretName, Namespace: protectedNamespace},
+					Data: map[string][]byte{
+						"clientSecret": []byte("protected"),
+						"certificate":  []byte("protected"),
+						"password":     []byte("protected"),
+					},
+				}
+				var secretReads []client.ObjectKey
+				c := fake.NewClientBuilder().
+					WithScheme(scheme).
+					WithObjects(identity, ownSecret, protectedSecret).
+					WithInterceptorFuncs(interceptor.Funcs{
+						Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+							if _, ok := obj.(*corev1.Secret); ok {
+								secretReads = append(secretReads, key)
+							}
+							return c.Get(ctx, key, obj, opts...)
+						},
+					}).
+					Build()
+				reconciler := &ASOSecretReconciler{Client: c}
+
+				got, err := reconciler.createSecretFromClusterIdentity(t.Context(),
+					&corev1.ObjectReference{Name: identity.Name, Namespace: identity.Namespace},
+					getASOCluster(), scope.AzureClients{})
+				if ref.wantErr {
+					g.Expect(err).To(MatchError(ContainSubstring("spec.clientSecret.namespace must be empty or match")))
+					g.Expect(got).To(BeNil())
+					g.Expect(secretReads).To(BeEmpty())
+					return
+				}
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(secretReads).To(ConsistOf(client.ObjectKey{Namespace: "default", Name: secretName}))
+				for k, v := range tt.wantData {
+					g.Expect(got.Data).To(HaveKeyWithValue(k, v))
+				}
+			})
+		}
+	}
+}
+
+// TestCreateSecretFromClusterIdentityDefaultsToIdentityNamespace covers a
+// cluster that uses an identity from another namespace with the Secret
+// reference namespace omitted. The ASO Secret must get the credentials from
+// the identity's namespace, not the cluster's.
+func TestCreateSecretFromClusterIdentityDefaultsToIdentityNamespace(t *testing.T) {
+	g := NewWithT(t)
+	const identityNamespace = "identity-ns"
+	scheme := runtime.NewScheme()
+	_ = clusterv1.AddToScheme(scheme)
+	_ = infrav1.AddToScheme(scheme)
+	_ = clientgoscheme.AddToScheme(scheme)
+
+	cluster := getASOCluster() // in the "default" namespace
+	identity := getASOAzureClusterIdentity(func(identity *infrav1.AzureClusterIdentity) {
+		identity.Namespace = identityNamespace
+		identity.Spec.Type = infrav1.ServicePrincipal
+		identity.Spec.ClientSecret = corev1.SecretReference{Name: "fooSecret"}
+		identity.Spec.AllowedNamespaces = &infrav1.AllowedNamespaces{NamespaceList: []string{cluster.Namespace}}
+	})
+	identitySecret := getASOAzureClusterIdentitySecret(func(s *corev1.Secret) {
+		s.Namespace = identityNamespace
+		s.Data = map[string][]byte{"clientSecret": []byte("identity-ns-secret")}
+	})
+	// A same-named Secret in the cluster namespace must not be used.
+	clusterSecret := getASOAzureClusterIdentitySecret(func(s *corev1.Secret) {
+		s.Data = map[string][]byte{"clientSecret": []byte("cluster-ns-secret")}
+	})
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(identity, identitySecret, clusterSecret).Build()
+	reconciler := &ASOSecretReconciler{Client: c}
+
+	got, err := reconciler.createSecretFromClusterIdentity(t.Context(),
+		&corev1.ObjectReference{Name: identity.Name, Namespace: identityNamespace},
+		cluster, scope.AzureClients{})
+	g.Expect(err).NotTo(HaveOccurred())
+	g.Expect(got.Namespace).To(Equal(cluster.Namespace))
+	g.Expect(got.Data).To(HaveKeyWithValue("AZURE_CLIENT_SECRET", []byte("identity-ns-secret")))
 }

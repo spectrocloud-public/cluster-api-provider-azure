@@ -64,7 +64,7 @@ bf678da9	M	# was H; signed off by @AmitSahastra (PR #216, 2026-12-23): kept whol
 ac43fbd3	M	# was H; signed off by @AmitSahastra (PR #216, 2026-12-23): private IP check is Static-only; Gate 2 checks a Dynamic 10.0.0.100 -> assigned IP update is accepted
 296da966	M	# reviewer r1: main.go union w/ upstream identity-*-allowed-dirs flags; keep metrics-bind-addr + TLS
 7e57ce09	M	# reviewer r1: AzureUSSecretCloud clients.go case; cascade conflict from 3144572c
-336f279d	M	# reviewer r1: SubnetAll not in T; validation/helpers changed upstream
+336f279d	M	# reviewer: SubnetAll not in T; validation/helpers changed upstream; Gate 2 checks GetSubnet still matches SubnetAll and that a role=all unit test exists
 5c0d5068	M	# reviewer r1: T still hardcodes EnableAzureRBAC=Managed — must carry
 7a79d3dd	M	# reviewer r1: split-pod default; pairs with 296da966
 4cb0bde3	M	# reviewer r1: machinepool.go upstream +45; verify both

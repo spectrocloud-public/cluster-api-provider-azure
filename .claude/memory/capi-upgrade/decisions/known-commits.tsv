@@ -50,5 +50,5 @@ bf678da9a9369ac45cdf8ccb486a222e228ec8e1	F4	PICK-RESOLVE	# human: KEEP whole, do
 0582aa4a52efc6cd70de0dd01034f407b72f4d64	M	PICK-RESOLVE	# human: KEEP spectro/ and config/default inputs; regenerate CRDs
 # -- human-applied: PR #216 decision 7(a), accepted by @AmitSahastra. Fix on spectro-v1.26.3-master at execute, one separate commit each: --
 #   1. azure/converters/managed/converter.go (and its test): use containerservice v20260501 instead of v1api20250801; today Convert() always errors
-#   2. GetSubnet: match the requested subnet role; today it returns the control plane subnet for any role
+#   2. GetSubnet (api/v1beta1/types.go): remove ONLY the "sn.Role == SubnetControlPlane" match; KEEP "sn.Role == role || sn.Role == SubnetAll" (336f279d needs it). Add unit tests: a cluster with a single role=all subnet gets no extra subnet from defaulting, and GetControlPlaneSubnet returns the shared subnet
 #   3. exp/controllers/azuremachinepool_controller.go:324: fix the event call that fails go vet
